@@ -5,16 +5,27 @@ final class QuickShotWindow: NSWindow {
     let displayFrame: CGRect
     private var interactingWithStyle = false
 
-    init(screen: NSScreen, bitmap: ShotBitmap, fixed: Bool, model: AppModel, annotation: ShotAnnotationState) {
+    init(screen: NSScreen, bitmap: ShotBitmap, preview: QuickShotWindowPreview? = nil, showsToolbar: Bool = true,
+         model: AppModel, annotation: ShotAnnotationState) {
         let frame = screen.frame
-        displayFrame = CGSpace.flip(frame)
+        let display = CGSpace.flip(frame)
+        displayFrame = display
         let visible = screen.visibleFrame
         let safeArea = CGRect(x: visible.minX - frame.minX, y: frame.maxY - visible.maxY,
                               width: visible.width, height: visible.height)
-        canvas = QuickShotCanvas(bitmap: bitmap, size: frame.size, safeArea: safeArea, fixed: fixed,
+        let placement = preview.map {
+            QuickShotCanvas.Preview(state: $0, frame: $0.capture.frame.offsetBy(dx: -display.minX, dy: -display.minY),
+                                    showsToolbar: showsToolbar)
+        }
+        canvas = QuickShotCanvas(bitmap: bitmap, size: frame.size, safeArea: safeArea, preview: placement,
                                  model: model, annotation: annotation)
         super.init(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
         setFrame(frame, display: false)
+        if preview != nil {
+            isOpaque = false
+            backgroundColor = .clear
+            hasShadow = false
+        }
         isReleasedWhenClosed = false
         level = .screenSaver
         acceptsMouseMovedEvents = true

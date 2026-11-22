@@ -21,13 +21,13 @@ struct ShotBitmapTests {
 
     @Test func windowPNGHasAnOpaqueWhiteBackground() throws {
         let png = try windowPNG()
-        let background = try sRGBPixel(in: png, x: 0)
+        let background = sRGBPixel(in: png, x: 0)
         #expect(background == [255, 255, 255, 255])
     }
 
     @Test func windowPNGBlendsTheShadowOverWhite() throws {
         let png = try windowPNG()
-        let shadow = try sRGBPixel(in: png, x: 2)
+        let shadow = sRGBPixel(in: png, x: 2)
         let gray = shadow[0]
         #expect((1..<255).contains(gray))
         #expect(shadow == [gray, gray, gray, 255])
@@ -35,7 +35,7 @@ struct ShotBitmapTests {
 
     @Test func windowPNGKeepsOpaqueWindowContent() throws {
         let png = try windowPNG()
-        let content = try sRGBPixel(in: png, x: 4)
+        let content = sRGBPixel(in: png, x: 4)
         #expect(content == [255, 0, 0, 255])
     }
 
@@ -48,10 +48,11 @@ struct ShotBitmapTests {
         #expect(output.pixelsHigh == 2)
     }
 
-    private func sRGBPixel(in png: NSBitmapImageRep, x: Int) throws -> [Int] {
-        let color = try #require(png.colorAt(x: x, y: 0)?.usingColorSpace(.sRGB))
-        return [color.redComponent, color.greenComponent, color.blueComponent, color.alphaComponent]
-            .map { Int(($0 * 255).rounded()) }
+    private func sRGBPixel(in png: NSBitmapImageRep, x: Int) -> [Int] {
+        var components = [Int](repeating: 0, count: png.samplesPerPixel)
+        png.getPixel(&components, atX: x, y: 0)
+        if !png.hasAlpha { components.append(255) }
+        return components
     }
 
     private func windowPNG() throws -> NSBitmapImageRep {

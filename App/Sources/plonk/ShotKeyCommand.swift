@@ -22,7 +22,7 @@ enum ShotKeyCommand: Equatable {
         guard !repeating else { return nil }
         let modifiers = flags.intersection([.command, .shift, .option, .control])
         switch (keyCode, modifiers) {
-        case (kVK_Escape, []): self = .cancel
+        case (kVK_Escape, []), (kVK_Escape, .shift): self = .cancel
         case (kVK_Return, []), (kVK_ANSI_KeypadEnter, []): self = .copy
         case (kVK_ANSI_S, .command): self = .save
         case (kVK_ANSI_Z, .command): self = .undo

@@ -4,16 +4,15 @@ import Testing
 
 @MainActor
 struct QuickShotFixedTests {
-    @Test func scaledImageAndToolbarBothFitInTheVisibleArea() {
-        let area = CGRect(x: 0, y: 24, width: 400, height: 276)
-        let original = CGSize(width: 602, height: 402)
-        let layout = QuickShotLayout.fixed(image: original, toolbar: CGSize(width: 260, height: 42), area: area)
+    @Test func previewAndToolbarUseTheOriginalWindowFrame() throws {
+        let placement = CGRect(x: 42, y: 60, width: 602, height: 402)
+        let canvas = try makeCanvas(placement: placement)
+        let backdrop = try #require(canvas.subviews.compactMap { $0 as? QuickShotBackdrop }.first)
+        let toolbar = try #require(canvas.subviews.compactMap { $0 as? QuickShotToolbar }.first)
 
-        #expect(area.contains(layout.image))
-        #expect(area.contains(layout.toolbar))
-        #expect(!layout.image.intersects(layout.toolbar))
-        #expect(layout.image.width < original.width)
-        #expect(abs(layout.image.width / layout.image.height - original.width / original.height) < 0.0001)
+        #expect(backdrop.frame == placement)
+        #expect(toolbar.frame.minY == placement.maxY + QuickShotLayout.selectionToolbarGap)
+        #expect(canvas.bounds.contains(toolbar.frame))
     }
 
     @Test func fixedCanvasHidesTheCropControls() throws {
@@ -28,7 +27,7 @@ struct QuickShotFixedTests {
         })
     }
 
-    @Test func markedOutputKeepsTheCapturePixelsAfterScalingThePreview() throws {
+    @Test func markedOutputKeepsTheCapturePixels() throws {
         let canvas = try makeCanvas()
         let toolbar = try #require(canvas.subviews.compactMap { $0 as? QuickShotToolbar }.first)
         let pen = try #require(toolbar.subviews.compactMap { $0 as? QuickShotButton }.first {
@@ -73,14 +72,30 @@ struct QuickShotFixedTests {
         #expect(abs(mark.width * 1204 - 5) < 0.0001)
     }
 
-    private func makeCanvas(annotation: ShotAnnotationState? = nil) throws -> QuickShotCanvas {
+    @Test func previewCanvasesShareOneAnnotationHistory() throws {
+        let annotation = ShotAnnotationState(defaults: .init())
+        annotation.tool = .pen
+        let first = try makeCanvas(annotation: annotation)
+        let preview = try #require(first.preview)
+        let secondPlacement = QuickShotCanvas.Preview(state: preview.state, frame: preview.frame, showsToolbar: false)
+        let second = QuickShotCanvas(bitmap: first.bitmap, size: first.bounds.size, safeArea: first.bounds,
+                                     preview: secondPlacement, annotation: annotation)
+        try drawMark(in: second, imageFrame: secondPlacement.frame)
+
+        #expect(first.history.annotations.count == 1)
+    }
+
+    private func makeCanvas(annotation: ShotAnnotationState? = nil,
+                            placement: CGRect = CGRect(x: 42, y: 60, width: 602, height: 402)) throws -> QuickShotCanvas {
         _ = NSApplication.shared
         let context = try #require(CGContext(
             data: nil, width: 1204, height: 804, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         let bitmap = ShotBitmap(image: try #require(context.makeImage()), displaySize: CGSize(width: 602, height: 402))
-        let frame = CGRect(x: 0, y: 0, width: 400, height: 300)
-        return QuickShotCanvas(bitmap: bitmap, size: frame.size, safeArea: frame, fixed: true, annotation: annotation)
+        let frame = CGRect(x: 0, y: 0, width: 900, height: 650)
+        let state = QuickShotWindowPreview(capture: ShotPlacedBitmap(bitmap: bitmap, frame: placement))
+        let preview = QuickShotCanvas.Preview(state: state, frame: placement, showsToolbar: true)
+        return QuickShotCanvas(bitmap: bitmap, size: frame.size, safeArea: frame, preview: preview, annotation: annotation)
     }
 
     private func drawMark(in canvas: QuickShotCanvas, imageFrame: CGRect) throws {

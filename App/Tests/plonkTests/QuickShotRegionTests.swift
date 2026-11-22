@@ -31,7 +31,7 @@ struct QuickShotRegionTests {
         let (canvas, window) = try makeRegionCanvas()
         canvas.windowTargetAt = { _ in .window(37) }
         var windowID: CGWindowID?
-        canvas.onSelectWindow = { windowID = $0 }
+        canvas.onSelectWindow = { id, _ in windowID = id }
         let point = CGPoint(x: 100, y: 100)
 
         canvas.mouseDown(with: try mouse(.leftMouseDown, at: point, in: canvas, window: window))
@@ -39,6 +39,19 @@ struct QuickShotRegionTests {
 
         #expect(windowID == 37)
         #expect(!canvas.hasSelection)
+    }
+
+    @Test func shiftClickPassesTheMultiWindowModifier() throws {
+        let (canvas, window) = try makeRegionCanvas()
+        canvas.windowTargetAt = { _ in .window(37) }
+        var addingWindow = false
+        canvas.onSelectWindow = { _, shiftHeld in addingWindow = shiftHeld }
+        let point = CGPoint(x: 100, y: 100)
+
+        canvas.mouseDown(with: try mouse(.leftMouseDown, at: point, in: canvas, window: window, flags: .shift))
+        canvas.mouseUp(with: try mouse(.leftMouseUp, at: point, in: canvas, window: window, flags: .shift))
+
+        #expect(addingWindow)
     }
 
     @Test func draggingFromAWindowCreatesACropFromTheDisplayBitmap() throws {
@@ -64,14 +77,15 @@ struct QuickShotRegionTests {
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         let bitmap = ShotBitmap(image: try #require(context.makeImage()), displaySize: CGSize(width: 800, height: 500))
         let frame = CGRect(origin: .zero, size: bitmap.displaySize)
-        let canvas = QuickShotCanvas(bitmap: bitmap, size: frame.size, safeArea: frame, fixed: false)
+        let canvas = QuickShotCanvas(bitmap: bitmap, size: frame.size, safeArea: frame)
         let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = canvas
         return (canvas, window)
     }
 
-    private func mouse(_ type: NSEvent.EventType, at point: CGPoint, in view: NSView, window: NSWindow) throws -> NSEvent {
-        try #require(NSEvent.mouseEvent(with: type, location: view.convert(point, to: nil), modifierFlags: [],
+    private func mouse(_ type: NSEvent.EventType, at point: CGPoint, in view: NSView, window: NSWindow,
+                       flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+        try #require(NSEvent.mouseEvent(with: type, location: view.convert(point, to: nil), modifierFlags: flags,
                                          timestamp: 0, windowNumber: window.windowNumber, context: nil,
                                          eventNumber: 0, clickCount: 1, pressure: 1))
     }

@@ -35,11 +35,11 @@ struct QuickShotControls {
         placeStylePanel(annotation)
     }
 
-    func placeFixed(imageSize: CGSize, annotation: ShotAnnotationState) -> CGRect {
-        let position = QuickShotLayout.fixed(image: imageSize, toolbar: fittedToolbarSize(), area: safeArea)
+    func placePreview(over selection: CGRect, annotation: ShotAnnotationState) {
+        let position = QuickShotLayout.place(dimensions: .zero, toolbar: fittedToolbarSize(),
+                                            selection: selection, area: safeArea)
         toolbar.frame = position.toolbar
         placeStylePanel(annotation)
-        return position.image
     }
 
     private func fittedToolbarSize() -> CGSize {

@@ -50,7 +50,9 @@ enum ScreenshotManager {
     /// `completion` runs on the main queue with nil when the user cancels.
     static func capture(_ mode: CaptureMode, completion: @escaping (NSImage?) -> Void) {
         if mode == .window {
-            _ = pickWindow { completion($0.image) }
+            launch(mode.arguments, prepareImage: { ShotBitmap(capture: $0)?.compositedOnWhite() }) {
+                completion($0.image)
+            }
         } else {
             run(mode.arguments, completion: completion)
         }
@@ -67,14 +69,11 @@ enum ScreenshotManager {
 
     /// Photographs one window by id, whatever is stacked on top of it, and
     /// without raising it or taking focus. `-l` asks the window server for that
-    /// window's own image rather than for the pixels standing where it is, and
-    /// `-o` leaves the drop shadow off. WindowCapture finds the id.
-    static func captureWindow(_ id: CGWindowID, completion: @escaping (NSImage?) -> Void) {
-        run(["-o", "-l", String(id)], completion: completion)
-    }
-
-    static func captureSelectedWindow(_ id: CGWindowID, completion: @escaping (NSImage?) -> Void) -> Process? {
-        launchWindowCapture(["-l", String(id)]) { completion($0.image) }
+    /// window's own image rather than for the pixels standing where it is.
+    @discardableResult
+    static func captureWindow(_ id: CGWindowID, includingShadow: Bool = false,
+                              completion: @escaping (NSImage?) -> Void) -> Process? {
+        run((includingShadow ? [] : ["-o"]) + ["-l", String(id)], completion: completion)
     }
 
     @discardableResult
@@ -94,12 +93,7 @@ enum ScreenshotManager {
     }
 
     static func pickWindow(completion: @escaping (CaptureOutcome) -> Void) -> Process? {
-        launchWindowCapture(CaptureMode.window.arguments, completion: completion)
-    }
-
-    private static func launchWindowCapture(_ arguments: [String],
-                                            completion: @escaping (CaptureOutcome) -> Void) -> Process? {
-        launch(arguments, prepareImage: { ShotBitmap(capture: $0)?.compositedOnWhite() }, completion: completion)
+        launch(CaptureMode.window.arguments, completion: completion)
     }
 
     @discardableResult

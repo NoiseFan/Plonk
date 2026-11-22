@@ -25,6 +25,14 @@ struct ShotWindowTargets {
         frontToBack[index].isSelectable = false
     }
 
+    func selected(_ ids: Set<CGWindowID>) -> [Entry] {
+        frontToBack.reversed().filter { $0.isSelectable && ids.contains($0.id) }
+    }
+
+    func highlights(for ids: Set<CGWindowID>, on display: CGRect) -> [CGRect] {
+        selected(ids).compactMap { localBounds(of: $0, on: display) }
+    }
+
     // The point is local to the canvas. Display and window frames use CG space.
     func target(at point: CGPoint, from display: CGRect) -> Target? {
         if let window = frontWindow(at: point, from: display) {
@@ -35,6 +43,10 @@ struct ShotWindowTargets {
 
     func highlight(at point: CGPoint, on display: CGRect) -> CGRect? {
         guard let window = frontWindow(at: point, from: display), window.isSelectable else { return nil }
+        return localBounds(of: window, on: display)
+    }
+
+    private func localBounds(of window: Entry, on display: CGRect) -> CGRect? {
         let clipped = window.bounds.intersection(display)
         guard !clipped.isEmpty else { return nil }
         return clipped.offsetBy(dx: -display.minX, dy: -display.minY)

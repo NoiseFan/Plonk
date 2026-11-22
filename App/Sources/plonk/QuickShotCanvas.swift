@@ -2,49 +2,67 @@ import AppKit
 import Combine
 
 final class QuickShotCanvas: NSView {
+    struct Preview {
+        let state: QuickShotWindowPreview
+        let frame: CGRect
+        let showsToolbar: Bool
+    }
+
     private enum Gesture {
         case create(ShotRegionGesture)
         case adjust(from: CGPoint, original: CGRect, handle: CGPoint)
         case mark
     }
 
-    private let bitmap: ShotBitmap
-    private let annotation: ShotAnnotationState
+    let bitmap: ShotBitmap
+    let annotation: ShotAnnotationState
+    let preview: Preview?
+    let backdrop: QuickShotBackdrop
     private let safeArea: CGRect
-    private let fixed: Bool
-    private let backdrop: QuickShotBackdrop
+    private var fixed: Bool { preview != nil }
     private let hint: QuickShotHint
-    private let markup: QuickShotMarkupView
-    private var history = AnnotationHistory()
-    private var selection: CGRect?
-    private var aspectRatio: CGFloat?
+    let markup: QuickShotMarkupView
+    private var regionHistory = AnnotationHistory()
+    var history: AnnotationHistory {
+        get { preview?.state.history ?? regionHistory }
+        set {
+            if let preview { preview.state.history = newValue }
+            else { regionHistory = newValue }
+        }
+    }
+    var selection: CGRect?
+    var aspectRatio: CGFloat?
     private var gesture: Gesture?
     private var pointerArea: NSTrackingArea?
-    private lazy var controls = QuickShotControls(fixed: fixed, safeArea: safeArea) { [weak self] in self?.perform($0) }
+    lazy var controls = QuickShotControls(fixed: fixed, safeArea: safeArea) { [weak self] in self?.perform($0) }
     private var accentObservation: AnyCancellable?
+    private var historyObservation: AnyCancellable?
     var onCancel: (() -> Void)?
     var onSelect: (() -> Void)?
     var onSelectDisplay: (() -> Void)?
-    var onSelectWindow: ((CGWindowID) -> Void)?
+    var onSelectWindow: ((CGWindowID, Bool) -> Void)?
     var onRegionGestureChange: (() -> Void)?
     var windowTargetAt: ((CGPoint) -> ShotWindowTargets.Target?)?
     var onOutput: ((QuickShotOutput, ShotCrop) -> Void)?
 
-    init(bitmap: ShotBitmap, size: CGSize, safeArea: CGRect, fixed: Bool, model: AppModel = AppModel(),
+    init(bitmap: ShotBitmap, size: CGSize, safeArea: CGRect, preview: Preview? = nil, model: AppModel = AppModel(),
          annotation: ShotAnnotationState? = nil) {
         self.bitmap = bitmap
         self.annotation = annotation ?? ShotAnnotationState(defaults: model.config.shotAnnotationStyles)
         self.safeArea = safeArea
-        self.fixed = fixed
+        self.preview = preview
         let frame = CGRect(origin: .zero, size: size)
-        backdrop = QuickShotBackdrop(image: bitmap.image, frame: frame, fixed: fixed)
+        backdrop = QuickShotBackdrop(image: bitmap.image, frame: frame, fixed: preview != nil)
         hint = QuickShotHint(in: safeArea)
         markup = QuickShotMarkupView(frame: frame)
         super.init(frame: frame)
-        if fixed {
-            wantsLayer = true
-            layer?.backgroundColor = NSColor(calibratedWhite: 0.11, alpha: 1).cgColor
+        if let preview {
             selection = CGRect(origin: .zero, size: bitmap.size)
+            backdrop.frame = preview.frame
+            markup.frame = preview.frame
+            historyObservation = preview.state.$history.dropFirst().sink { [weak self] history in
+                self?.refreshPreview(history)
+            }
         }
         addSubview(backdrop)
         addSubview(markup)
@@ -53,23 +71,7 @@ final class QuickShotCanvas: NSView {
         accentObservation = model.$config.map(\.appearance).removeDuplicates().sink { [weak self] appearance in
             self?.controls.toolbar.accent = appearance.accent
         }
-        let dimensions = controls.dimensions
-        dimensions.canvas = self
-        dimensions.onResize = { [weak self] value, horizontal in
-            guard let self, let selection else { return }
-            self.selection = geometry.resize(selection, dimension: CGFloat(value), horizontal: horizontal,
-                                             ratio: aspectRatio)
-            refresh()
-        }
-        dimensions.onToggleLock = { [weak self] in
-            guard let self, let selection else { return }
-            aspectRatio = aspectRatio == nil ? selection.width / selection.height : nil
-            refresh()
-        }
-        dimensions.onSizeChange = { [weak self] in
-            guard let self, let selection, !controls.dimensions.isHidden else { return }
-            controls.place(over: geometry.viewRect(selection), annotation: self.annotation)
-        }
+        configureDimensions()
         refresh()
     }
 
@@ -78,9 +80,9 @@ final class QuickShotCanvas: NSView {
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    private var geometry: ShotSelection { ShotSelection(pixels: bitmap.size, view: bounds.size) }
+    var geometry: ShotSelection { ShotSelection(pixels: bitmap.size, view: bounds.size) }
 
-    private var drawingRegion: ShotRegionGesture? {
+    var drawingRegion: ShotRegionGesture? {
         guard case .create(let region) = gesture, region.isDragging else { return nil }
         return region
     }
@@ -90,7 +92,11 @@ final class QuickShotCanvas: NSView {
     var isWaitingForSelection: Bool { !fixed && !hasSelection && drawingRegion == nil }
 
     func showHint(_ visible: Bool) { hint.isHidden = !visible }
-    func highlightWindow(_ rect: CGRect?) { backdrop.windowHighlight = rect }
+    func highlightWindows(hover: CGRect?, selected: [CGRect], extending: Bool) {
+        backdrop.windowHighlight = hover
+        backdrop.chosenWindows = selected
+        backdrop.extendingWindowSelection = extending
+    }
 
     private func target(at point: CGPoint) -> ShotWindowTargets.Target? {
         if let windowTargetAt { return windowTargetAt(point) }
@@ -192,8 +198,10 @@ final class QuickShotCanvas: NSView {
                 } else {
                     onRegionGestureChange?()
                 }
-            case .window(let id): onSelectWindow?(id)
-            case .display: onSelectDisplay?()
+            case .window(let id): onSelectWindow?(id, event.modifierFlags.contains(.shift))
+            case .display:
+                if event.modifierFlags.contains(.shift) { onRegionGestureChange?() }
+                else { onSelectDisplay?() }
             case .waiting: onRegionGestureChange?()
             }
         case .mark:
@@ -251,27 +259,6 @@ final class QuickShotCanvas: NSView {
 
     func handlesStyleClick(at windowPoint: CGPoint) -> Bool {
         controls.handlesStyleClick(at: convert(windowPoint, from: nil))
-    }
-
-    private func refresh() {
-        controls.toolbar.update(tool: annotation.tool, history: history)
-        if fixed {
-            let frame = controls.placeFixed(imageSize: bitmap.displaySize, annotation: annotation)
-            backdrop.frame = frame
-            markup.frame = frame
-            markup.show(history, clippedTo: markup.bounds)
-            return
-        }
-
-        let draft = drawingRegion
-        let region = if let draft { geometry.selection(from: draft.start, to: draft.end) } else { selection }
-        let frame = region.map(geometry.viewRect)
-        backdrop.selection = frame
-        markup.show(history, clippedTo: draft == nil ? frame : nil)
-        controls.showRegion(selection != nil && draft == nil)
-        guard draft == nil, let selection, let frame else { return }
-        controls.dimensions.update(size: selection.size, locked: aspectRatio != nil)
-        controls.place(over: frame, annotation: annotation)
     }
 
     private func perform(_ action: QuickShotToolbar.Action) {

@@ -12,8 +12,8 @@ final class QuickShotSession: NSObject {
     var windows: [QuickShotWindow] = []
     var displayCaptures: [Process] = []
     var windowTargets = ShotWindowTargets(frontToBack: [])
-    var capturingWindow: CGWindowID?
-    var windowCaptureProcess: Process?
+    var windowSelection = ShotWindowSelection()
+    var windowCapture: ShotWindowCaptureBatch?
     private var inputMonitor: Any?
     private var pickerMonitor: Any?
     private var picker: Process?
@@ -58,6 +58,7 @@ final class QuickShotSession: NSObject {
     }
 
     private func pickWindow() {
+        let candidates = WindowServer.screenshotWindows()
         pickerMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
             self?.pickLocation = event.cgEvent.map { CGSpace.flip($0.location) } ?? NSEvent.mouseLocation
         }
@@ -66,9 +67,7 @@ final class QuickShotSession: NSObject {
             stopPicker()
             switch result {
             case .captured(let image):
-                let screen = ScreenIdentity.screen(at: pickLocation ?? NSEvent.mouseLocation)
-                guard let screen, let bitmap = ShotBitmap(capture: image) else { return captureFailed() }
-                presentWindowCapture(bitmap, on: screen)
+                preparePickedWindow(image, from: candidates, at: pickLocation ?? NSEvent.mouseLocation)
             case .noImage where CGPreflightScreenCaptureAccess():
                 cancel()
             default:
@@ -84,25 +83,19 @@ final class QuickShotSession: NSObject {
         picker = nil
     }
 
-    func presentWindowCapture(_ bitmap: ShotBitmap, on screen: NSScreen) {
-        let previousWindows = windows
-        windows.removeAll()
-        addWindow(for: screen, bitmap: bitmap, fixed: true)
-        present()
-        previousWindows.forEach { $0.orderOut(nil) }
-    }
-
     @discardableResult
-    func addWindow(for screen: NSScreen, bitmap: ShotBitmap, fixed: Bool) -> QuickShotWindow {
-        let window = QuickShotWindow(screen: screen, bitmap: bitmap, fixed: fixed, model: model,
-                                     annotation: annotation)
+    func addWindow(for screen: NSScreen, bitmap: ShotBitmap, preview: QuickShotWindowPreview? = nil,
+                   showsToolbar: Bool = true) -> QuickShotWindow {
+        let window = QuickShotWindow(screen: screen, bitmap: bitmap, preview: preview, showsToolbar: showsToolbar,
+                                     model: model, annotation: annotation)
         window.canvas.onCancel = { [weak self] in self?.cancel() }
         window.canvas.onSelect = { [weak self, weak window] in
             guard let self else { return }
+            _ = windowSelection.take()
             windows.filter { $0 !== window }.forEach { $0.canvas.clearSelection() }
             updateSelectionFeedback()
         }
-        window.canvas.onRegionGestureChange = { [weak self] in self?.updateSelectionFeedback() }
+        window.canvas.onRegionGestureChange = { [weak self] in self?.regionGestureChanged() }
         window.canvas.onSelectDisplay = { [weak self, weak window] in
             guard let window else { return }
             self?.selectEntireDisplay(in: window)
@@ -118,7 +111,7 @@ final class QuickShotSession: NSObject {
     var isOpen: Bool { onClose != nil }
 
     var isWaitingForSelection: Bool {
-        capturingWindow == nil && windows.allSatisfy { $0.canvas.isWaitingForSelection }
+        windowCapture == nil && windows.allSatisfy { $0.canvas.isWaitingForSelection }
     }
 
     func updateSelectionFeedback() {
@@ -128,7 +121,8 @@ final class QuickShotSession: NSObject {
     }
 
     func selectEntireDisplay(in window: QuickShotWindow) {
-        guard isWaitingForSelection, windows.contains(where: { $0 === window }) else { return }
+        guard isWaitingForSelection, windowSelection.ids.isEmpty, windows.contains(where: { $0 === window })
+        else { return }
         window.canvas.selectEntireDisplay()
         if window.isVisible { focus(window) }
         windows.filter { $0 !== window }.forEach { $0.orderOut(nil) }
@@ -143,7 +137,8 @@ final class QuickShotSession: NSObject {
                 object: NSApp
             )
             inputMonitor = NSEvent.addLocalMonitorForEvents(
-                matching: [.keyDown, .mouseMoved, .mouseEntered, .mouseExited, .leftMouseDown, .leftMouseDragged, .leftMouseUp]
+                matching: [.keyDown, .flagsChanged, .mouseMoved, .mouseEntered, .mouseExited,
+                           .leftMouseDown, .leftMouseDragged, .leftMouseUp]
             ) { [weak self] event in
                 guard let self else { return event }
                 return handleInput(event)
@@ -168,8 +163,12 @@ final class QuickShotSession: NSObject {
         switch event.type {
         case .keyDown:
             return handleShortcut(event) ? nil : event
+        case .flagsChanged:
+            let shiftHeld = event.modifierFlags.contains(.shift)
+            finishWindowSelectionIfReady(shiftHeld: shiftHeld)
+            updateWindowHighlight(extending: shiftHeld)
         case .leftMouseDown, .leftMouseDragged, .leftMouseUp:
-            if capturingWindow != nil { return nil }
+            if windowCapture != nil { return nil }
             if event.type == .leftMouseDown, let window = event.window {
                 updateWindowHighlight(at: window.convertPoint(toScreen: event.locationInWindow))
             }
@@ -191,7 +190,7 @@ final class QuickShotSession: NSObject {
             }
         } else if command == .cancel {
             keyWindow.canvas.handle(command)
-        } else if capturingWindow == nil, !keyWindow.canvas.isTrackingPointer {
+        } else if windowCapture == nil, !keyWindow.canvas.isTrackingPointer {
             let target = windows.first { $0.canvas.hasSelection } ?? keyWindow
             target.canvas.handle(command)
         }
@@ -266,8 +265,8 @@ final class QuickShotSession: NSObject {
         let shouldRestore = restoreFocus && NSApp.isActive
         self.onClose = nil
         stopPicker()
-        if let windowCaptureProcess, windowCaptureProcess.isRunning { windowCaptureProcess.terminate() }
-        windowCaptureProcess = nil
+        windowCapture?.cancel()
+        windowCapture = nil
         displayCaptures.filter(\.isRunning).forEach { $0.terminate() }
         displayCaptures.removeAll()
         NotificationCenter.default.removeObserver(self)

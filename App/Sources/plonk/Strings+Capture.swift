@@ -25,6 +25,7 @@ extension LocalizedStringResource {
     static let shotWindowCaptureFailed = Self.key("shot.windowCaptureFailed")
     static let shotCopyFailed = Self.key("shot.copyFailed")
     static let shotSelectDisplayHint = Self.key("shot.selectDisplayHint")
+    static let shotSelectMultipleWindowsHint = Self.key("shot.selectMultipleWindowsHint")
     static let shotSelectionMove = Self.key("shot.selectionMove")
     static let shotSelectionWidth = Self.key("shot.selectionWidth")
     static let shotSelectionHeight = Self.key("shot.selectionHeight")

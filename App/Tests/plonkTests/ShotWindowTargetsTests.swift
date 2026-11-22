@@ -60,6 +60,11 @@ struct ShotWindowTargetsTests {
         #expect(stackedWindows().target(at: CGPoint(x: -1, y: 90), from: display) == nil)
     }
 
+    @Test func selectedWindowsAreOrderedBackToFrontForComposition() {
+        let targets = stackedWindows()
+        #expect(targets.selected([1, 2]).map(\.id) == [2, 1])
+    }
+
     private func stackedWindows(frontIsSelectable: Bool = true) -> ShotWindowTargets {
         ShotWindowTargets(frontToBack: [
             .init(id: 1, bounds: frontBounds, isSelectable: frontIsSelectable),

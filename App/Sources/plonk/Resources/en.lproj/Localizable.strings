@@ -75,6 +75,7 @@
 "shot.captureFailed" = "Could not capture the display. Check Screen Recording permission in System Settings.";
 "shot.windowCaptureFailed" = "Could not capture that window.";
 "shot.selectDisplayHint" = "Press F to select the full screen";
+"shot.selectMultipleWindowsHint" = "Hold Shift to capture multiple windows";
 "shot.copyFailed" = "Could not copy the screenshot.";
 "shot.selectionWidth" = "Selection width";
 "shot.selectionHeight" = "Selection height";

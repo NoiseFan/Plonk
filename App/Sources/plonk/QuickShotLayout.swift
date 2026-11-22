@@ -65,17 +65,6 @@ enum QuickShotLayout {
         return (CGSize(width: right + inset, height: y + buttonHeight + padding), frames)
     }
 
-    static func fixed(image: CGSize, toolbar: CGSize, area: CGRect) -> (image: CGRect, toolbar: CGRect) {
-        let area = area.insetBy(dx: controlInset, dy: controlInset)
-        let bar = bottomToolbar(toolbar, in: area)
-        let gap: CGFloat = 12
-        let previewHeight = max(1, bar.minY - gap - area.minY)
-        let scale = min(1, area.width / image.width, previewHeight / image.height)
-        let size = CGSize(width: image.width * scale, height: image.height * scale)
-        let top = area.minY + (previewHeight - size.height) / 2
-        return (CGRect(x: area.midX - size.width / 2, y: top, width: size.width, height: size.height), bar)
-    }
-
     static func place(dimensions: CGSize, toolbar: CGSize, selection: CGRect, area: CGRect)
         -> (dimensions: CGRect, toolbar: CGRect) {
         let area = area.insetBy(dx: controlInset, dy: controlInset)
