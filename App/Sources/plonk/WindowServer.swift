@@ -10,6 +10,7 @@ enum WindowServer {
     struct Window {
         let id: CGWindowID
         let pid: pid_t
+        let level: Int
         /// AX space: the window server puts the origin at the top-left of the
         /// primary display too, so nothing is flipped.
         let bounds: CGRect
@@ -40,7 +41,7 @@ enum WindowServer {
                   let boundsDict = entry[kCGWindowBounds as String] as? [String: Any],
                   let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary),
                   bounds.width >= minimumSide, bounds.height >= minimumSide else { return nil }
-            return Window(id: id, pid: pid, bounds: bounds,
+            return Window(id: id, pid: pid, level: level, bounds: bounds,
                           // The key is only present when it is true.
                           onScreen: entry[kCGWindowIsOnscreen as String] as? Bool ?? false,
                           ownerName: entry[kCGWindowOwnerName as String] as? String ?? "?",
@@ -48,10 +49,16 @@ enum WindowServer {
         }
     }
 
-    static func screenshotWindowBounds() -> [CGRect] {
+    static func screenshotWindows() -> [Window] {
         let levels = [NSWindow.Level.normal.rawValue, NSWindow.Level.floating.rawValue,
                       NSWindow.Level.modalPanel.rawValue, Int(CGWindowLevelForKey(.utilityWindow))]
-        return windows(onScreenOnly: true, levels: Set(levels), minimumSide: 1).map(\.bounds)
+        return windows(onScreenOnly: true, levels: Set(levels), minimumSide: 1)
+    }
+
+    static func isClosed(_ id: CGWindowID) -> Bool {
+        guard let info = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]]
+        else { return false }
+        return !info.contains { $0[kCGWindowNumber as String] as? CGWindowID == id }
     }
 
     /// The same window seen through the window server and through

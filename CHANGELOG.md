@@ -25,6 +25,9 @@ What changed in each release, from a user's side. The commit log has the rest.
   or press F to create an adjustable selection on that display. A shortcut
   hint appears at the lower left while you choose. Drag to draw a region and
   keep the other displays available for a replacement selection.
+- **Capture a window from the region picker.** Hover to highlight a window,
+  then click to capture it even if another window covers part of it. Window
+  screenshots keep the macOS shadow on a white background.
 - **Adjust the region before opening the editor.** Drag inside the blue
   outline to move it, drag an edge or corner, or enter exact pixel dimensions.
   The width and height fields fit four digits while editing. Click the padlock

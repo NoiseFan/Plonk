@@ -5,6 +5,7 @@ final class QuickShotBackdrop: NSView {
     private let image: CGImage
     private let fixed: Bool
     var selection: CGRect? { didSet { needsDisplay = true } }
+    var windowHighlight: CGRect? { didSet { if windowHighlight != oldValue { needsDisplay = true } } }
 
     init(image: CGImage, frame: CGRect, fixed: Bool) {
         self.image = image
@@ -28,19 +29,21 @@ final class QuickShotBackdrop: NSView {
 
         guard !fixed else { return }
         let shade = NSBezierPath(rect: bounds)
-        if let selection { shade.appendRect(selection) }
+        let opening = selection ?? windowHighlight
+        if let opening { shade.appendRect(opening) }
         shade.windingRule = .evenOdd
         NSColor.black.withAlphaComponent(0.6).setFill()
         shade.fill()
-        if let selection { drawOutline(selection) }
+        if let opening { drawOutline(opening, handles: selection != nil) }
     }
 
-    private func drawOutline(_ frame: CGRect) {
+    private func drawOutline(_ frame: CGRect, handles: Bool) {
         Self.accent.setStroke()
         let outline = NSBezierPath(rect: frame)
         outline.lineWidth = 1
         outline.stroke()
 
+        guard handles else { return }
         let corners = NSBezierPath()
         let dx = min(ShotSelection.handleLength, frame.width / 2)
         let dy = min(ShotSelection.handleLength, frame.height / 2)

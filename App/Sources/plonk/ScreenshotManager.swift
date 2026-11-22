@@ -21,7 +21,7 @@ enum CaptureMode: String {
     var arguments: [String] {
         switch self {
         case .region: return ["-i", "-o"]
-        case .window: return ["-i", "-w", "-o"]
+        case .window: return ["-i", "-w"]
         case .screen: return []
         }
     }
@@ -49,7 +49,11 @@ enum ScreenshotManager {
     /// The interactive modes wait for the user, so this never blocks the caller.
     /// `completion` runs on the main queue with nil when the user cancels.
     static func capture(_ mode: CaptureMode, completion: @escaping (NSImage?) -> Void) {
-        run(mode.arguments, completion: completion)
+        if mode == .window {
+            _ = pickWindow { completion($0.image) }
+        } else {
+            run(mode.arguments, completion: completion)
+        }
     }
 
     /// Captures a rect given in CG coordinates — origin top-left of the primary
@@ -69,6 +73,10 @@ enum ScreenshotManager {
         run(["-o", "-l", String(id)], completion: completion)
     }
 
+    static func captureSelectedWindow(_ id: CGWindowID, completion: @escaping (NSImage?) -> Void) -> Process? {
+        launchWindowCapture(["-l", String(id)]) { completion($0.image) }
+    }
+
     @discardableResult
     static func captureDisplay(_ screen: NSScreen, completion: @escaping (NSImage?) -> Void) -> Process? {
         captureRegion(CGSpace.flip(screen.frame), completion: completion)
@@ -86,7 +94,12 @@ enum ScreenshotManager {
     }
 
     static func pickWindow(completion: @escaping (CaptureOutcome) -> Void) -> Process? {
-        launch(CaptureMode.window.arguments, completion: completion)
+        launchWindowCapture(CaptureMode.window.arguments, completion: completion)
+    }
+
+    private static func launchWindowCapture(_ arguments: [String],
+                                            completion: @escaping (CaptureOutcome) -> Void) -> Process? {
+        launch(arguments, prepareImage: { ShotBitmap(capture: $0)?.compositedOnWhite() }, completion: completion)
     }
 
     @discardableResult
@@ -95,7 +108,8 @@ enum ScreenshotManager {
     }
 
     @discardableResult
-    private static func launch(_ arguments: [String], completion: @escaping (CaptureOutcome) -> Void) -> Process? {
+    private static func launch(_ arguments: [String], prepareImage: @escaping (NSImage) -> NSImage? = { $0 },
+                               completion: @escaping (CaptureOutcome) -> Void) -> Process? {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("plonk-capture-\(UUID().uuidString).png")
         let task = Process()
@@ -106,7 +120,7 @@ enum ScreenshotManager {
             if finished.terminationStatus != 0 {
                 result = .failed
             } else if let image = NSImage(contentsOf: url) {
-                result = .captured(image)
+                result = prepareImage(image).map(CaptureOutcome.captured) ?? .failed
             } else {
                 result = .noImage
             }

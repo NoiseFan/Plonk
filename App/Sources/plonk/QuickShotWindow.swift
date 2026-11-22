@@ -2,10 +2,12 @@ import AppKit
 
 final class QuickShotWindow: NSWindow {
     let canvas: QuickShotCanvas
+    let displayFrame: CGRect
     private var interactingWithStyle = false
 
     init(screen: NSScreen, bitmap: ShotBitmap, fixed: Bool, model: AppModel, annotation: ShotAnnotationState) {
         let frame = screen.frame
+        displayFrame = CGSpace.flip(frame)
         let visible = screen.visibleFrame
         let safeArea = CGRect(x: visible.minX - frame.minX, y: frame.maxY - visible.maxY,
                               width: visible.width, height: visible.height)

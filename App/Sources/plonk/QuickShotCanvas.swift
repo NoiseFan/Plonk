@@ -25,8 +25,9 @@ final class QuickShotCanvas: NSView {
     var onCancel: (() -> Void)?
     var onSelect: (() -> Void)?
     var onSelectDisplay: (() -> Void)?
-    var onDragStateChange: (() -> Void)?
-    var startsOnWindow: ((CGPoint) -> Bool)?
+    var onSelectWindow: ((CGWindowID) -> Void)?
+    var onRegionGestureChange: (() -> Void)?
+    var windowTargetAt: ((CGPoint) -> ShotWindowTargets.Target?)?
     var onOutput: ((QuickShotOutput, ShotCrop) -> Void)?
 
     init(bitmap: ShotBitmap, size: CGSize, safeArea: CGRect, fixed: Bool, model: AppModel = AppModel(),
@@ -89,6 +90,12 @@ final class QuickShotCanvas: NSView {
     var isWaitingForSelection: Bool { !fixed && !hasSelection && drawingRegion == nil }
 
     func showHint(_ visible: Bool) { hint.isHidden = !visible }
+    func highlightWindow(_ rect: CGRect?) { backdrop.windowHighlight = rect }
+
+    private func target(at point: CGPoint) -> ShotWindowTargets.Target? {
+        if let windowTargetAt { return windowTargetAt(point) }
+        return bounds.contains(point) ? .desktop : nil
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -141,7 +148,8 @@ final class QuickShotCanvas: NSView {
                 return
             }
         }
-        gesture = .create(ShotRegionGesture(start: point, startsOnWindow: startsOnWindow?(point) == true))
+        guard let target = target(at: point) else { return }
+        gesture = .create(ShotRegionGesture(start: point, target: target))
     }
 
     private func beginMark(at point: CGPoint) {
@@ -157,7 +165,7 @@ final class QuickShotCanvas: NSView {
             let wasDragging = region.isDragging
             region.update(to: point)
             gesture = .create(region)
-            if region.isDragging != wasDragging { onDragStateChange?() }
+            if region.isDragging != wasDragging { onRegionGestureChange?() }
             guard region.isDragging else { return }
         case .adjust(let start, let original, let handle):
             let current = geometry.pixelPoint(point)
@@ -176,18 +184,17 @@ final class QuickShotCanvas: NSView {
         let point = convert(event.locationInWindow, from: nil)
         switch gesture {
         case .create(var region):
-            region.update(to: point)
             gesture = nil
-            if region.isDragging {
+            switch region.finish(at: point, target: target(at: point)) {
+            case .region:
                 if let rect = geometry.selection(from: region.start, to: region.end) {
                     confirmSelection(rect)
                 } else {
-                    onDragStateChange?()
+                    onRegionGestureChange?()
                 }
-            } else if region.startsOnWindow {
-                // TODO: Confirm the window click when window snapping is available.
-            } else {
-                onSelectDisplay?()
+            case .window(let id): onSelectWindow?(id)
+            case .display: onSelectDisplay?()
+            case .waiting: onRegionGestureChange?()
             }
         case .mark:
             history.end(at: ImageFit.unitPoint(point, in: backdrop.frame))
