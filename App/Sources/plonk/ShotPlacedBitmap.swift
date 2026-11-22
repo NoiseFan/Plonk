@@ -40,13 +40,9 @@ struct ShotPlacedBitmap {
         guard let first = backToFront.first else { return nil }
         let frame = backToFront.dropFirst().reduce(first.frame) { $0.union($1.frame) }
         let scale = backToFront.map { $0.bitmap.size.width / $0.frame.width }.max() ?? 1
-        guard let sRGB = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: Int(ceil(frame.width * scale)),
-                                      height: Int(ceil(frame.height * scale)), bitsPerComponent: 8,
-                                      bytesPerRow: 0, space: sRGB,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        context.clear(CGRect(x: 0, y: 0, width: context.width, height: context.height))
-        context.interpolationQuality = .none
+        guard let context = ShotBitmap.whiteBackgroundContext(width: Int(ceil(frame.width * scale)),
+                                                              height: Int(ceil(frame.height * scale)))
+        else { return nil }
         for layer in backToFront {
             let rect = CGRect(x: (layer.frame.minX - frame.minX) * scale, y: (frame.maxY - layer.frame.maxY) * scale,
                               width: layer.frame.width * scale, height: layer.frame.height * scale)

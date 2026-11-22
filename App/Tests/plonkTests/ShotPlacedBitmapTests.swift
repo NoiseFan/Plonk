@@ -31,11 +31,17 @@ struct ShotPlacedBitmapTests {
         #expect(overlap.blueComponent < 0.01)
     }
 
-    @Test func gapsBetweenSelectedWindowsRemainTransparent() throws {
+    @Test func gapsBetweenSelectedWindowsExportAsOpaqueWhite() throws {
         let composite = try composite()
-        let gap = try color(in: composite, x: 50, y: 10)
+        let crop = try #require(ShotCrop(bitmap: composite.bitmap, rect: CGRect(origin: .zero, size: composite.bitmap.size),
+                                         history: AnnotationHistory()))
+        let data = try #require(ScreenshotManager.pngData(from: crop.image))
+        let png = try #require(NSBitmapImageRep(data: data))
+        var gap = [Int](repeating: 0, count: png.samplesPerPixel)
+        png.getPixel(&gap, atX: 50, y: 10)
+        if !png.hasAlpha { gap.append(255) }
 
-        #expect(gap.alphaComponent == 0)
+        #expect(gap == [255, 255, 255, 255])
     }
 
     private func composite() throws -> ShotPlacedBitmap {

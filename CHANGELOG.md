@@ -28,8 +28,8 @@ What changed in each release, from a user's side. The commit log has the rest.
 - **Capture windows from the region picker.** Hover to highlight a window,
   then click to capture it even if another window covers part of it. Hold
   Shift and click to choose several windows, then release Shift to capture them
-  together. Annotate windows where they were on screen. Single-window captures
-  keep the macOS shadow on a white background.
+  together. Annotate windows where they were on screen. Captured windows have
+  a white background. Single-window captures keep the macOS shadow.
 - **Adjust the region before opening the editor.** Drag inside the blue
   outline to move it, drag an edge or corner, or enter exact pixel dimensions.
   The width and height fields fit four digits while editing. Click the padlock
