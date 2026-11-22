@@ -1,0 +1,69 @@
+import CoreGraphics
+import Testing
+@testable import plonk
+
+struct ShotWindowTargetsTests {
+    private let display = CGRect(x: 0, y: 0, width: 240, height: 180)
+    private let frontBounds = CGRect(x: 30, y: 30, width: 90, height: 70)
+    private let backBounds = CGRect(x: 70, y: 40, width: 100, height: 90)
+
+    @Test func overlapHighlightsTheFrontWindow() {
+        let point = CGPoint(x: 80, y: 50)
+        let targets = stackedWindows()
+        #expect(targets.target(at: point, from: display) == .window(1))
+        #expect(targets.highlight(at: point, on: display) == frontBounds)
+    }
+
+    @Test func exposedAreaHighlightsTheBackWindow() {
+        let point = CGPoint(x: 150, y: 70)
+        let targets = stackedWindows()
+        #expect(targets.target(at: point, from: display) == .window(2))
+        #expect(targets.highlight(at: point, on: display) == backBounds)
+    }
+
+    @Test func unselectablePanelBlocksTheWindowBehindIt() {
+        let point = CGPoint(x: 80, y: 50)
+        let targets = stackedWindows(frontIsSelectable: false)
+        #expect(targets.target(at: point, from: display) == .blocked)
+        #expect(targets.highlight(at: point, on: display) == nil)
+    }
+
+    @Test func exposedDesktopClearsTheHighlight() {
+        let point = CGPoint(x: 200, y: 150)
+        let targets = stackedWindows()
+        #expect(targets.target(at: point, from: display) == .desktop)
+        #expect(targets.highlight(at: point, on: display) == nil)
+    }
+
+    @Test func closedWindowStopsBeingSelectableInTheFrozenSnapshot() {
+        let point = CGPoint(x: 80, y: 50)
+        var targets = stackedWindows()
+        targets.exclude(1)
+        #expect(targets.target(at: point, from: display) == .blocked)
+        #expect(targets.highlight(at: point, on: display) == nil)
+    }
+
+    @Test func crossingDisplaysClipsTheHighlightAndKeepsTheWindowID() {
+        let secondary = CGRect(x: -200, y: -50, width: 200, height: 150)
+        let window = CGRect(x: -30, y: 20, width: 90, height: 70)
+        let targets = ShotWindowTargets(frontToBack: [.init(id: 7, bounds: window, isSelectable: true)])
+        let onSecondary = CGPoint(x: 180, y: 80)
+        let onPrimary = CGPoint(x: 18, y: 32)
+
+        #expect(targets.highlight(at: onSecondary, on: secondary) == CGRect(x: 170, y: 70, width: 30, height: 70))
+        #expect(targets.highlight(at: onPrimary, on: display) == CGRect(x: 0, y: 20, width: 60, height: 70))
+        #expect(targets.target(at: onSecondary, from: secondary) == .window(7))
+        #expect(targets.target(at: onPrimary, from: display) == .window(7))
+    }
+
+    @Test func emptyPointOutsideTheOriginatingDisplayIsNotDesktop() {
+        #expect(stackedWindows().target(at: CGPoint(x: -1, y: 90), from: display) == nil)
+    }
+
+    private func stackedWindows(frontIsSelectable: Bool = true) -> ShotWindowTargets {
+        ShotWindowTargets(frontToBack: [
+            .init(id: 1, bounds: frontBounds, isSelectable: frontIsSelectable),
+            .init(id: 2, bounds: backBounds, isSelectable: true),
+        ])
+    }
+}

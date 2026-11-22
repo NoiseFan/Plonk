@@ -5,15 +5,7 @@ import Testing
 @MainActor
 struct QuickShotRegionTests {
     @Test func exactDimensionsAreUsedByTheSavedRetinaCrop() throws {
-        _ = NSApplication.shared
-        let context = try #require(CGContext(
-            data: nil, width: 1600, height: 1000, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        let bitmap = ShotBitmap(image: try #require(context.makeImage()), displaySize: CGSize(width: 800, height: 500))
-        let frame = CGRect(origin: .zero, size: bitmap.displaySize)
-        let canvas = QuickShotCanvas(bitmap: bitmap, size: frame.size, safeArea: frame, fixed: false)
-        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.contentView = canvas
+        let (canvas, window) = try makeRegionCanvas()
         let start = try mouse(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: canvas, window: window)
         let end = try mouse(.leftMouseUp, at: CGPoint(x: 280, y: 260), in: canvas, window: window)
         canvas.mouseDown(with: start)
@@ -33,6 +25,49 @@ struct QuickShotRegionTests {
         let png = try #require(NSBitmapImageRep(data: Data(contentsOf: URL(fileURLWithPath: path))))
         #expect(png.pixelsWide == 800)
         #expect(png.pixelsHigh == 600)
+    }
+
+    @Test func clickingAWindowRequestsCaptureWithItsID() throws {
+        let (canvas, window) = try makeRegionCanvas()
+        canvas.windowTargetAt = { _ in .window(37) }
+        var windowID: CGWindowID?
+        canvas.onSelectWindow = { windowID = $0 }
+        let point = CGPoint(x: 100, y: 100)
+
+        canvas.mouseDown(with: try mouse(.leftMouseDown, at: point, in: canvas, window: window))
+        canvas.mouseUp(with: try mouse(.leftMouseUp, at: point, in: canvas, window: window))
+
+        #expect(windowID == 37)
+        #expect(!canvas.hasSelection)
+    }
+
+    @Test func draggingFromAWindowCreatesACropFromTheDisplayBitmap() throws {
+        let (canvas, window) = try makeRegionCanvas()
+        canvas.windowTargetAt = { _ in .window(37) }
+        var output: ShotCrop?
+        canvas.onOutput = { _, crop in output = crop }
+        let start = CGPoint(x: 100, y: 100)
+        let end = CGPoint(x: 115, y: 125)
+
+        canvas.mouseDown(with: try mouse(.leftMouseDown, at: start, in: canvas, window: window))
+        canvas.mouseDragged(with: try mouse(.leftMouseDragged, at: end, in: canvas, window: window))
+        canvas.mouseUp(with: try mouse(.leftMouseUp, at: end, in: canvas, window: window))
+        canvas.handle(.copy)
+
+        #expect(ShotBitmap(capture: output?.image)?.size == CGSize(width: 30, height: 50))
+    }
+
+    private func makeRegionCanvas() throws -> (QuickShotCanvas, NSWindow) {
+        _ = NSApplication.shared
+        let context = try #require(CGContext(
+            data: nil, width: 1600, height: 1000, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let bitmap = ShotBitmap(image: try #require(context.makeImage()), displaySize: CGSize(width: 800, height: 500))
+        let frame = CGRect(origin: .zero, size: bitmap.displaySize)
+        let canvas = QuickShotCanvas(bitmap: bitmap, size: frame.size, safeArea: frame, fixed: false)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = canvas
+        return (canvas, window)
     }
 
     private func mouse(_ type: NSEvent.EventType, at point: CGPoint, in view: NSView, window: NSWindow) throws -> NSEvent {
