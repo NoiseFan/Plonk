@@ -118,7 +118,7 @@ extension QuickShotSession {
         for screen in screens {
             addWindow(for: screen, bitmap: image.bitmap, preview: preview, showsToolbar: screen.frame == controls.frame)
         }
-        present()
+        present(focusing: windows.first { $0.canvas.preview?.showsToolbar == true })
         previousWindows.forEach { $0.orderOut(nil) }
     }
 }

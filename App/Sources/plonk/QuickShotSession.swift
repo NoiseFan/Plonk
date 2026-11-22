@@ -129,7 +129,7 @@ final class QuickShotSession: NSObject {
         windows = [window]
     }
 
-    func present() {
+    func present(focusing preferred: QuickShotWindow? = nil) {
         if inputMonitor == nil {
             NSWorkspace.shared.notificationCenter.removeObserver(self)
             NotificationCenter.default.addObserver(
@@ -147,7 +147,7 @@ final class QuickShotSession: NSObject {
         updateSelectionFeedback()
         windows.forEach { $0.orderFrontRegardless() }
         NSApp.activate(ignoringOtherApps: true)
-        if let target = window(at: NSEvent.mouseLocation) ?? windows.first { focus(target) }
+        if let target = preferred ?? window(at: NSEvent.mouseLocation) ?? windows.first { focus(target) }
     }
 
     func window(at point: CGPoint) -> QuickShotWindow? {

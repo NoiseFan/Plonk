@@ -27,6 +27,16 @@ struct QuickShotFixedTests {
         })
     }
 
+    @Test func confirmedPreviewMakesQuickActionsVisible() throws {
+        let canvas = try makeCanvas()
+        let toolbar = try #require(canvas.subviews.compactMap { $0 as? QuickShotToolbar }.first)
+        toolbar.isHidden = true
+
+        canvas.refresh()
+
+        #expect(!toolbar.isHidden)
+    }
+
     @Test func markedOutputKeepsTheCapturePixels() throws {
         let canvas = try makeCanvas()
         let toolbar = try #require(canvas.subviews.compactMap { $0 as? QuickShotToolbar }.first)

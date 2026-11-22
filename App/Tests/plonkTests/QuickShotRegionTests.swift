@@ -4,6 +4,30 @@ import Testing
 
 @MainActor
 struct QuickShotRegionTests {
+    @Test func shortcutHintUsesTheBottomLeftOfTheSafeArea() {
+        _ = NSApplication.shared
+        let safeArea = CGRect(x: 24, y: 30, width: 960, height: 640)
+        let hint = QuickShotHint(in: safeArea)
+        let inset = QuickShotLayout.controlInset
+
+        #expect(hint.frame.minX == safeArea.minX + inset)
+        #expect(hint.frame.maxY == safeArea.maxY - inset)
+    }
+
+    @Test func confirmingARegionShowsQuickActionsImmediately() throws {
+        let (canvas, window) = try makeRegionCanvas()
+        let toolbar = try #require(canvas.subviews.compactMap { $0 as? QuickShotToolbar }.first)
+        #expect(toolbar.isHidden)
+        let start = CGPoint(x: 100, y: 100)
+        let end = CGPoint(x: 280, y: 260)
+
+        canvas.mouseDown(with: try mouse(.leftMouseDown, at: start, in: canvas, window: window))
+        canvas.mouseUp(with: try mouse(.leftMouseUp, at: end, in: canvas, window: window))
+
+        #expect(!toolbar.isHidden)
+        #expect(canvas.bounds.contains(toolbar.frame))
+    }
+
     @Test func exactDimensionsAreUsedByTheSavedRetinaCrop() throws {
         let (canvas, window) = try makeRegionCanvas()
         let start = try mouse(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: canvas, window: window)

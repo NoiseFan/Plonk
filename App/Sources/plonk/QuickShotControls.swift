@@ -35,7 +35,9 @@ struct QuickShotControls {
         placeStylePanel(annotation)
     }
 
-    func placePreview(over selection: CGRect, annotation: ShotAnnotationState) {
+    func showPreview(over selection: CGRect?, annotation: ShotAnnotationState) {
+        toolbar.isHidden = selection == nil
+        guard let selection else { return stylePanel.dismiss() }
         let position = QuickShotLayout.place(dimensions: .zero, toolbar: fittedToolbarSize(),
                                             selection: selection, area: safeArea)
         toolbar.frame = position.toolbar

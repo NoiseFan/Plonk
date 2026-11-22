@@ -37,12 +37,11 @@ extension QuickShotCanvas {
 
     func refreshPreview(_ history: AnnotationHistory) {
         guard let preview else { return }
+        let selection = preview.showsToolbar ? preview.frame.intersection(bounds) : nil
         if preview.showsToolbar {
             controls.toolbar.update(tool: annotation.tool, history: history)
-            controls.placePreview(over: preview.frame.intersection(bounds), annotation: annotation)
-        } else {
-            controls.toolbar.isHidden = true
         }
+        controls.showPreview(over: selection, annotation: annotation)
         markup.show(history, clippedTo: markup.bounds)
     }
 }

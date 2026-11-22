@@ -17,7 +17,7 @@ final class QuickShotHint: NSView {
         stack.frame = CGRect(origin: .zero, size: size)
         let margin = QuickShotLayout.controlInset
         // The flipped canvas puts its bottom edge at maxY.
-        let origin = CGPoint(x: safeArea.maxX - margin - size.width, y: safeArea.maxY - margin - size.height)
+        let origin = CGPoint(x: safeArea.minX + margin, y: safeArea.maxY - margin - size.height)
         super.init(frame: CGRect(origin: origin, size: size))
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.withAlphaComponent(0.86).cgColor
