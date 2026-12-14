@@ -29,14 +29,15 @@ enum WindowServer {
     /// whole list and is what "empty" means when a zone is being filled.
     static func windows(onScreenOnly: Bool,
                         excluding own: pid_t = ProcessInfo.processInfo.processIdentifier,
-                        levels: Set<Int> = [NSWindow.Level.normal.rawValue],
+                        levels: Set<Int>? = [NSWindow.Level.normal.rawValue],
                         minimumSide: CGFloat = WindowServer.minimumSide) -> [Window] {
         let options: CGWindowListOption = onScreenOnly ? [.optionOnScreenOnly, .excludeDesktopElements] : .optionAll
         let info = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
         return info.compactMap { entry in
             guard let id = entry[kCGWindowNumber as String] as? CGWindowID,
                   let pid = entry[kCGWindowOwnerPID as String] as? pid_t, pid != own,
-                  let level = entry[kCGWindowLayer as String] as? Int, levels.contains(level),
+                  let level = entry[kCGWindowLayer as String] as? Int,
+                  levels?.contains(level) ?? (level >= NSWindow.Level.normal.rawValue),
                   (entry[kCGWindowAlpha as String] as? Double ?? 1) > 0,
                   let boundsDict = entry[kCGWindowBounds as String] as? [String: Any],
                   let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary),
@@ -50,15 +51,14 @@ enum WindowServer {
     }
 
     static func screenshotWindows() -> [Window] {
-        let levels = [NSWindow.Level.normal.rawValue, NSWindow.Level.floating.rawValue,
-                      NSWindow.Level.modalPanel.rawValue, Int(CGWindowLevelForKey(.utilityWindow))]
-        return windows(onScreenOnly: true, levels: Set(levels), minimumSide: 1)
+        // Higher levels (including Dock, menu bar and notifications) block the windows behind them.
+        windows(onScreenOnly: true, levels: nil, minimumSide: 1)
     }
 
-    static func isClosed(_ id: CGWindowID) -> Bool {
+    static func closedWindows(in ids: Set<CGWindowID>) -> Set<CGWindowID> {
         guard let info = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]]
-        else { return false }
-        return !info.contains { $0[kCGWindowNumber as String] as? CGWindowID == id }
+        else { return [] }
+        return ids.subtracting(info.compactMap { $0[kCGWindowNumber as String] as? CGWindowID })
     }
 
     /// The same window seen through the window server and through

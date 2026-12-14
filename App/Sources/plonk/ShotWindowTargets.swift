@@ -1,4 +1,4 @@
-import CoreGraphics
+import AppKit
 
 struct ShotWindowTargets {
     enum Target: Equatable {
@@ -19,6 +19,13 @@ struct ShotWindowTargets {
         self.frontToBack = frontToBack
     }
 
+    init(windows: [WindowServer.Window]) {
+        frontToBack = windows.map {
+            Entry(id: $0.id, bounds: $0.bounds, isSelectable: $0.level == NSWindow.Level.normal.rawValue
+                  && $0.bounds.width >= WindowServer.minimumSide && $0.bounds.height >= WindowServer.minimumSide)
+        }
+    }
+
     mutating func exclude(_ id: CGWindowID) {
         // The frozen display image still shows this window occluding what's behind it.
         guard let index = frontToBack.firstIndex(where: { $0.id == id }) else { return }
@@ -35,14 +42,16 @@ struct ShotWindowTargets {
 
     // The point is local to the canvas. Display and window frames use CG space.
     func target(at point: CGPoint, from display: CGRect) -> Target? {
+        guard CGRect(origin: .zero, size: display.size).contains(point) else { return nil }
         if let window = frontWindow(at: point, from: display) {
             return window.isSelectable ? .window(window.id) : .blocked
         }
-        return CGRect(origin: .zero, size: display.size).contains(point) ? .desktop : nil
+        return .desktop
     }
 
     func highlight(at point: CGPoint, on display: CGRect) -> CGRect? {
-        guard let window = frontWindow(at: point, from: display), window.isSelectable else { return nil }
+        guard CGRect(origin: .zero, size: display.size).contains(point),
+              let window = frontWindow(at: point, from: display), window.isSelectable else { return nil }
         return localBounds(of: window, on: display)
     }
 

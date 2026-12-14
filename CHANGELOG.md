@@ -6,31 +6,100 @@ What changed in each release, from a user's side. The commit log has the rest.
 
 ### Added
 
+- **Select windows in a region screenshot.** With Quick Actions enabled, click
+  a highlighted window or hold Shift to choose several on one display. Release
+  Shift to annotate, copy or save them together. Window captures keep their
+  native shadows on an opaque white background. Drag to select an area as before.
+
+- **Pin a region screenshot from Quick Actions.** Click the pin or press `T`
+  after selecting an area; this needs "After capture" set to Quick Actions in
+  Screenshot settings. The button moves to the left when it cannot fit on
+  the right and sits at the top-right of a full-display selection. Choose a
+  static screenshot or a live view in Screenshot settings, and switch modes
+  from a pin’s context menu. Marks, text and highlights drawn before pinning
+  stay on the pin. Drag to move a pin and scroll or pinch to resize
+  it. Hover to see the current zoom and the 32-point circular window
+  controls. Unpin a pin to continue editing its annotations (a live pin
+  freezes its current frame), then use the editor toolbar’s pin button
+  to restore its previous position and zoom. If a screenshot editor is
+  already open, Unpin brings it forward and says so instead of opening a
+  second one. Pins stay visible on every desktop.
+- **Add editable text to screenshots.** Select the `A` tool to place and edit
+  multiline text in Quick Actions and the screenshot editor. In Quick Actions,
+  drag the size dial to adjust font size. One undo restores the selected text's
+  size from before the drag. Set the default color and font size in
+  the Text row above Mosaic in Screenshot settings. New text on the same
+  screenshot uses the last color and font size you adjusted. The edit box fits
+  the longest line, and selection highlights follow the text on each line.
+  The box also resizes while you compose text with an input method.
+  Click existing text to select it, or double-click to place the caret and edit
+  it. New, selected, and reopened text use the same outline.
+  Text stays editable when you open the editor from Quick Actions and is included
+  in copied and saved images.
+- **Type precise values in settings.** Screenshot default styles and measurement
+  settings apply valid numbers after a short pause and show the value and allowed
+  range when an entry is out of bounds. Preview a custom gap in the zone layout
+  editor before saving it with the rest of the layout.
+- **Highlight regions in a screenshot.** In Quick Actions or the editor,
+  choose Highlight Region and draw one or more rectangles. They stay bright
+  while the rest of the screenshot is dimmed. Set an optional border for each
+  region and adjust the default color and width in Screenshot settings.
+- **Draw straight lines on screenshots.** The line tool sits beside the arrow
+  in Quick Actions and the editor, with its own default color and width.
+  Hold Shift while drawing a line or arrow to snap it to the nearest 15°
+  without changing its length. Release Shift during the drag to return to
+  free drawing.
+- **Pixelate parts of a screenshot.** Choose Mosaic in Quick Actions or the
+  screenshot editor and drag over the details you want to obscure. Adjust the
+  block size with the Quick Actions size dot or the editor slider, or set a
+  default under Default Styles in Screenshot settings. The mosaic stays over
+  the same details when you adjust the selection. Where mosaics overlap, the
+  newest covers the earlier one using its own block size. Other marks draw
+  above every mosaic, so pixelating a pen stroke does not hide it; undo the
+  stroke instead.
+- **Hold Shift to draw a square or circle on a screenshot.** In Quick Actions
+  and the editor, press or release Shift during a rectangle or ellipse drag to
+  switch between constrained and free drawing. The editor no longer shows
+  the part of a mark drawn past the image edge, which was never saved.
+- **Find the exact pixels to capture in a region screenshot.** In Quick Actions,
+  the magnifier follows the pointer before and during a selection. Press
+  `+` or `=` to zoom in and `-` to zoom out. The magnifier changes sides
+  near screen edges and avoids the selection when space allows.
+- **Pick a color from the screen.** While the magnifier is visible, press
+  `C` to copy the sampled sRGB color as plain text, such as `#212830`, and
+  end the capture. A notice shows the copied value. You can do this while dragging a selection, but not once
+  something is marked, so a color copy never discards annotations.
 - **Set a default width and color for each screenshot annotation tool.** Use
   the Quick Actions dial or the editor slider to adjust width for the current
   screenshot. Opening the editor from Quick Actions keeps the selected tool
   and each tool's temporary width and color. New captures use Screenshot settings.
-
+  Widths are in screen points, so a stroke looks the same on Retina and
+  standard displays.
 - **Quick Actions for window and full-screen screenshots.** Pick a window in
   the macOS picker or start with the entire display under the pointer as an
   adjustable selection. Annotate, copy or save the result at its original pixel size.
-
-- **Region screenshots keep the selection on screen.** Choose Open Editor to
-  continue editing, or change After capture in Screenshot settings to open
-  the editor immediately.
+  Without Screen Recording, a region or full-screen capture asks macOS for it
+  and says the capture failed.
+- **Choose a region in Plonk for screenshots or text recognition.** Quick
+  Actions keeps the screenshot selection on screen. Choose Open Editor to
+  continue editing. For text, press `⌃⌥T` or call `extract_text` in region
+  mode, then drag around the text, or press `F` for the whole display.
+  Recognition starts when you release the mouse; a click on the desktop
+  selects nothing, and `C` does not copy a color there.
 - **Quick Actions stay outside the selection when there is space.** The
   toolbar follows the region at a fixed distance below it or along an open
   side. For a full display, it appears at the bottom center.
 - **Select a full display from the region picker.** Click the exposed desktop
-  or press F to create an adjustable selection on that display. A shortcut
-  hint appears at the lower left while you choose. Drag to draw a region and
-  keep the other displays available for a replacement selection.
-- **Capture windows from the region picker.** Hover to highlight a window,
-  then click to capture it even if another window covers part of it. Hold
-  Shift and click to choose several windows, then release Shift to capture them
-  together. Quick Actions appear beside the windows so you can annotate them
-  in place. Captured windows have a white background. Single-window captures
-  keep the macOS shadow.
+  or press F to select the whole display under the pointer, replacing any
+  selection, as long as nothing is marked yet. A hint at the lower left lists
+  the `F` and `C` shortcuts while you choose. Drag to draw a region and keep the other
+  displays available for a replacement selection. Dragging inside a
+  full-display selection draws a new region.
+- **Restore the last screenshot region.** Press `R` while choosing a region to
+  reuse the last copied, saved or opened selection on the display it came from,
+  cut from the new screenshot. It is offered only while that display keeps the
+  same resolution and scaling, and the hint lists `R` on that display.
+  Full-screen captures do not replace it, and Plonk forgets it when it quits.
 - **Adjust the region before opening the editor.** Drag inside the blue
   outline to move it, drag an edge or corner, or enter exact pixel dimensions.
   The width and height fields fit four digits while editing. Click the padlock
@@ -38,7 +107,8 @@ What changed in each release, from a user's side. The commit log has the rest.
 - **Annotate region screenshots on screen.** Draw rectangles, ellipses,
   arrows, pen strokes, or highlights. Open the editor to keep working with
   editable marks and their undo and redo history. Tool buttons keep a uniform
-  background while you switch tools.
+  background while you switch tools. A click outside the selection keeps your
+  marks instead of starting a new selection.
 - **Copy or save marked screenshots from Quick Actions.** Save to the
   configured folder or choose a file in Save As. The saved image includes the
   mark portions visible inside the selection.
@@ -48,11 +118,39 @@ What changed in each release, from a user's side. The commit log has the rest.
   microphone and speech recognition permission prompts. A new or duplicated
   zone set is named in the app's language; what an agent reads over the API
   stays English.
+- **A Liquid Glass switch under Appearance.** Off draws the window with solid
+  surfaces, as on systems older than macOS 26.
 
 ### Changed
 
+- **The settings window is Liquid Glass on macOS 26.** The ground is the
+  desktop, blurred; the sidebar and the cards are glass over it, the selected
+  page is a glass pill that slides between rows, and buttons, shortcut keys
+  and the command palette are glass too.
 - A prompt queued for an agent that has not connected yet says so in one line,
   and a spoken prompt now reports it the same way a typed one does.
+- **Quick Actions appear at once.** The overlay opens without an entrance
+  animation and without bringing Plonk to the front; Save As still does. For
+  region and full-screen captures Plonk's own windows stay where they are
+  instead of hiding, and the capture leaves them out, so a window that was
+  still closing no longer shows up in the screenshot. Plonk's menu bar icon
+  stays in the picture. The Editor setting uses the same capture flow. Set
+  After capture to Editor to open the result automatically after selecting
+  a region or window or capturing the display under the pointer.
+
+### Removed
+
+- **The crop-and-lock actions.** The `crop-live` and `crop-still` URL actions
+  and their `⌃⌥P` and `⌃⌥⇧P` shortcuts are gone. Pinning now goes through
+  Quick Actions only.
+
+### Fixed
+
+- Command-Z and Shift-Command-Z undo and redo in the screenshot editor.
+- Press Command-W to close the screenshot editor, Settings or any other Plonk
+  window, on any keyboard layout.
+- Clicking while a screenshot mark is still being drawn no longer starts a
+  second mark.
 
 ## 0.4.3 — 2026-09-22
 

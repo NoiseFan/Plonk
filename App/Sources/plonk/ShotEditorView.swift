@@ -6,25 +6,28 @@ import SwiftUI
 struct ShotEditorView: View {
     @ObservedObject var model: AppModel
     let image: NSImage
+    private let mosaicSource: ShotMosaicSource?
     let defaultFolder: String
     let onFinish: (_ copied: Bool, _ savedPath: String?) -> Void
-    private let pixelWidth: CGFloat
+    private let onRepin: ((AnnotationHistory) -> Bool)?
 
     @ObservedObject private var annotation: ShotAnnotationState
-    @State private var history: AnnotationHistory
+    @StateObject private var marks: ShotMarkup
     @State private var status: String?
 
     init(model: AppModel, image: NSImage, history: AnnotationHistory, annotation: ShotAnnotationState?,
-         defaultFolder: String, onFinish: @escaping (Bool, String?) -> Void) {
+         mosaicSource: ShotMosaicSource? = nil, textDraft: ShotTextDraft? = nil, defaultFolder: String,
+         onRepin: ((AnnotationHistory) -> Bool)? = nil, onFinish: @escaping (Bool, String?) -> Void) {
         self.model = model
         self.image = image
+        self.mosaicSource = mosaicSource ?? ShotBitmap(capture: image).map { ShotMosaicSource(bitmap: $0) }
         self.defaultFolder = defaultFolder
         self.onFinish = onFinish
+        self.onRepin = onRepin
         let annotation = annotation ?? ShotAnnotationState(defaults: model.config.shotAnnotationStyles)
         annotation.enterEditor()
         self.annotation = annotation
-        pixelWidth = image.size.width * ScreenshotManager.nativeScale(of: image)
-        _history = State(initialValue: history)
+        _marks = StateObject(wrappedValue: ShotMarkup(history: history, textDraft: textDraft))
     }
 
     var body: some View {
@@ -48,14 +51,25 @@ struct ShotEditorView: View {
                 ForEach(Annotation.Kind.allCases) { choice in
                     let active = choice == annotation.tool
                     Button {
-                        if !active { annotation.tool = choice }
+                        if !active {
+                            marks.history.finishHighlightStyleEditing()
+                            marks.selectTool(choice, in: annotation)
+                            marks.input.restoreFocus()
+                        }
                     } label: {
-                        Image(systemName: choice.editorSymbol)
-                            .foregroundStyle(active ? Color(nsColor: model.config.appearance.accent) : .primary)
-                            .frame(width: 30, height: 24)
-                            .contentShape(Rectangle())
+                        Group {
+                            if choice == .text {
+                                Text(.annotationTextGlyph).font(.system(size: 15, weight: .medium))
+                            } else {
+                                Image(systemName: choice.editorSymbol)
+                            }
+                        }
+                        .foregroundStyle(active ? Color(nsColor: model.config.appearance.accent) : .primary)
+                        .frame(width: 30, height: 24)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(choice == .mosaic && mosaicSource == nil)
                     .accessibilityLabel(Text(choice.title))
                     .accessibilityAddTraits(active ? .isSelected : [])
                     .help(String(localized: choice.title))
@@ -64,28 +78,63 @@ struct ShotEditorView: View {
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
             .fixedSize()
 
-            if let kind = annotation.tool {
-                let style = $annotation.styles[dynamicMember: AnnotationStyles.path(for: kind)]
+            if annotation.tool == .text {
+                AnnotationTextControls(style: marks.textStyle(annotation), onSelectColor: marks.input.restoreFocus) { editing in
+                    marks.textSizeEditingChanged(editing)
+                    if !editing { marks.input.restoreFocus() }
+                }
+            } else if annotation.tool == .mosaic {
+                AnnotationSizeSlider(value: $annotation.styles.mosaicBlockSize, kind: .mosaic)
+            } else if let kind = annotation.tool, let path = AnnotationStyles.path(for: kind) {
+                let style = Binding(get: { annotation.styles[keyPath: path] }, set: { value in
+                    annotation.styles[keyPath: path] = value
+                    if kind == .regionHighlight {
+                        marks.history.applyRegionHighlightStyle(value, pixelWidth: imagePixelSize.width)
+                    }
+                })
                 AnnotationPalette(selection: style.color)
-                AnnotationWidthSlider(width: style.width, range: kind.widthRange)
+                AnnotationSizeSlider(value: style.width, kind: kind)
             }
 
             Spacer()
 
+            if let onRepin {
+                Button {
+                    marks.finishText()
+                    if !onRepin(marks.history) { status = String(localized: .shotCaptureFailed) }
+                } label: {
+                    if let pin = PinnedShotIcons.pin {
+                        Image(nsImage: pin)
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 18, height: 18)
+                    } else {
+                        Image(systemName: "pin.fill")
+                    }
+                }
+                .accessibilityLabel(Text(.shotPinAgain))
+                .help(String(localized: .shotPinAgain))
+            }
+
             Button {
-                history.undo()
+                marks.stepHistory(redo: false)
+                marks.input.restoreFocus()
             } label: {
                 Image(systemName: "arrow.uturn.backward")
             }
-            .disabled(!history.canUndo)
+            .keyboardShortcut("z", modifiers: .command)
+            .disabled(!marks.canUndo)
             .help(String(localized: .shotEditorUndo))
 
             Button {
-                history.redo()
+                marks.stepHistory(redo: true)
+                marks.input.restoreFocus()
             } label: {
                 Image(systemName: "arrow.uturn.forward")
             }
-            .disabled(!history.canRedo)
+            .keyboardShortcut("z", modifiers: [.command, .shift])
+            .disabled(!marks.canRedo)
             .help(String(localized: .shotEditorRedo))
         }
         .padding(10)
@@ -95,25 +144,40 @@ struct ShotEditorView: View {
         GeometryReader { geo in
             // The image is aspect-fitted inside the pane, so gesture points get
             // mapped against that rect and not the pane.
-            let fitted = ImageFit.rect(for: image.size, in: geo.size)
-            AnnotatedImage(image: image, annotations: history.annotations, live: history.live)
+            let viewport = mosaicSource?.viewport
+            let imageSize = imagePixelSize
+            let fitted = ImageFit.rect(for: imageSize, in: geo.size)
+            AnnotatedImage(image: image, annotations: marks.visibleMarks, live: marks.history.live, selectedText: marks.selectedText,
+                           pixelViewport: viewport, mosaicSource: mosaicSource)
                 .frame(width: geo.size.width, height: geo.size.height)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 1)
-                        .onChanged { value in
-                            if history.live == nil {
-                                annotation.beginMark(in: &history,
-                                                     at: ImageFit.unitPoint(value.startLocation, in: fitted),
-                                                     pixelWidth: pixelWidth)
-                            }
-                            history.drag(to: ImageFit.unitPoint(value.location, in: fitted))
-                        }
-                        .onEnded { value in
-                            history.end(at: ImageFit.unitPoint(value.location, in: fitted))
-                        }
-                )
+                .overlay {
+                    ShotEditorDragInput(
+                        imageFrame: fitted,
+                        minimumDragDistance: annotation.tool == .mosaic || annotation.tool?.drawsLineSegment == true
+                            ? 0 : 1,
+                        marks: marks, annotation: annotation, captureWidth: image.size.width
+                    ) { point in
+                        annotation.beginMark(in: &marks.history, at: ImageFit.unitPoint(point, in: fitted),
+                                             viewWidth: fitted.width, pixelWidth: imageSize.width)
+                    } onDrag: { point, shift in
+                        marks.history.drag(to: ImageFit.unitPoint(point, in: fitted), constrainedIn: shift ? imageSize : nil)
+                    } onEnd: { point, shift in
+                        marks.history.end(at: ImageFit.unitPoint(point, in: fitted), constrainedIn: shift ? imageSize : nil,
+                                    mosaicSource: mosaicSource)
+                    } onShiftChange: { shift in
+                        marks.history.updateShiftConstraint(in: shift ? imageSize : nil)
+                    } onCancel: {
+                        marks.history.cancel()
+                    } onCopy: {
+                        copy()
+                    }
+                    .frame(width: geo.size.width, height: geo.size.height)
+                }
         }
+    }
+
+    private var imagePixelSize: CGSize {
+        mosaicSource?.viewport.size ?? image.size
     }
 
     private var footer: some View {
@@ -125,7 +189,7 @@ struct ShotEditorView: View {
             Button(String(localized: .shotEditorSaveAs), action: saveAs)
             Button(String(localized: .shotEditorSaveToFolder)) { save(to: .folder(defaultFolder)) }
             Button(String(localized: .shotEditorCopy), action: copy)
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(annotation.tool == .text ? nil : .defaultAction)
         }
         .padding(10)
     }
@@ -133,16 +197,19 @@ struct ShotEditorView: View {
     // MARK: - Output
 
     private func copy() {
-        guard let output = image.annotated(with: history.annotations) else {
+        guard let output = rendered() else {
             status = String(localized: .shotEditorRenderFailed)
             return
         }
-        ScreenshotManager.copyToClipboard(output)
+        guard ScreenshotManager.copyToClipboard(output) else {
+            status = String(localized: .shotCopyFailed)
+            return
+        }
         onFinish(true, nil)
     }
 
     private func save(to destination: ScreenshotManager.Destination) {
-        guard let output = image.annotated(with: history.annotations) else {
+        guard let output = rendered() else {
             status = String(localized: .shotEditorRenderFailed)
             return
         }
@@ -153,7 +220,13 @@ struct ShotEditorView: View {
         onFinish(false, path)
     }
 
+    private func rendered() -> NSImage? {
+        marks.finishText()
+        return image.annotated(with: marks.history.annotations, pixelViewport: mosaicSource?.viewport)
+    }
+
     private func saveAs() {
+        marks.finishText()
         let panel = ShotSavePanel.make(in: defaultFolder)
         let completion: (NSApplication.ModalResponse) -> Void = { response in
             if response == .OK, let url = panel.url { save(to: .path(url.path)) }

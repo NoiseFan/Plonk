@@ -33,21 +33,28 @@ struct ShotPage: View {
                     .labelsHidden()
                     .fixedSize()
                 }
+                SettingRow(title: .shotPinMode) {
+                    Picker("", selection: model.binding(\.shotPinMode)) {
+                        ForEach(ShotPinMode.allCases, id: \.self) { mode in Text(mode.title).tag(mode) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
             }
             SettingsCard(title: .annotationDefaultStyles) {
                 ForEach(Annotation.Kind.styleOrder) { kind in
-                    AnnotationStyleSettingRow(kind: kind, style: model.binding(kind.stylePath))
+                    if let path = kind.stylePath {
+                        let style = model.binding(path)
+                        AnnotationStyleSettingRow(kind: kind, width: style.width, color: style.color)
+                    }
                 }
+                let textStyle = model.binding(\.shotAnnotationStyles.text)
+                AnnotationStyleSettingRow(kind: .text, width: textStyle.width, color: textStyle.color)
+                AnnotationStyleSettingRow(kind: .mosaic, width: model.binding(\.shotAnnotationStyles.mosaicBlockSize))
             }
             SettingsCard(title: .commonShortcuts) {
                 SettingBlock {
-                    ShortcutRows(model: model,
-                                 actions: HotkeyAction.owned(by: "shot").filter { $0.group != .crop })
-                }
-            }
-            SettingsCard(title: .shotPinPart, note: .shotPinPartHelp) {
-                SettingBlock {
-                    ShortcutRows(model: model, actions: HotkeyAction.owned(by: "shot", group: .crop))
+                    ShortcutRows(model: model, actions: HotkeyAction.owned(by: "shot"))
                 }
             }
             SettingsCard(title: .shotText, note: .shotTextHelp) {

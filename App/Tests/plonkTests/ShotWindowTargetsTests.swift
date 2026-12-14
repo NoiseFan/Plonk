@@ -1,4 +1,4 @@
-import CoreGraphics
+import AppKit
 import Testing
 @testable import plonk
 
@@ -63,6 +63,31 @@ struct ShotWindowTargetsTests {
     @Test func selectedWindowsAreOrderedBackToFrontForComposition() {
         let targets = stackedWindows()
         #expect(targets.selected([1, 2]).map(\.id) == [2, 1])
+    }
+
+    @Test(arguments: [CGSize(width: 39, height: 60), CGSize(width: 60, height: 39),
+                      CGSize(width: 40, height: 60), CGSize(width: 60, height: 40)])
+    func minimumSizeAndTopRowUseScreenPoints(_ size: CGSize) {
+        let window = WindowServer.Window(id: 7, pid: 1, level: NSWindow.Level.normal.rawValue,
+                                         bounds: CGRect(origin: .zero, size: size), onScreen: true, ownerName: "", title: "")
+        let targets = ShotWindowTargets(windows: [window])
+        let expected: ShotWindowTargets.Target = min(size.width, size.height) == 40 ? .window(7) : .blocked
+        #expect(targets.target(at: CGPoint(x: 10, y: 0), from: display) == expected)
+        #expect(targets.target(at: CGPoint(x: 10, y: -1), from: display) == nil)
+    }
+
+    @Test(arguments: [CGWindowLevelKey.mainMenuWindow, .dockWindow, .floatingWindow, .statusWindow])
+    func systemSurfacesBlockTheDesktopAndWindows(_ key: CGWindowLevelKey) {
+        let front = WindowServer.Window(id: 1, pid: 1, level: Int(CGWindowLevelForKey(key)), bounds: frontBounds,
+                                        onScreen: true, ownerName: "", title: "")
+        let back = WindowServer.Window(id: 2, pid: 1, level: 0, bounds: backBounds,
+                                       onScreen: true, ownerName: "", title: "")
+        let targets = ShotWindowTargets(windows: [front, back])
+        for x in [40, 80] {
+            let point = CGPoint(x: x, y: 50)
+            #expect(targets.target(at: point, from: display) == .blocked)
+            #expect(targets.highlight(at: point, on: display) == nil)
+        }
     }
 
     private func stackedWindows(frontIsSelectable: Bool = true) -> ShotWindowTargets {

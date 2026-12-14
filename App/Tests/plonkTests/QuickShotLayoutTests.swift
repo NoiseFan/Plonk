@@ -18,6 +18,21 @@ struct QuickShotLayoutTests {
         #expect(placement.toolbar.minY - selection.maxY == QuickShotLayout.selectionToolbarGap)
     }
 
+    @Test func pinButtonSitsOutsideTheTopRightSelectionHandle() {
+        let selection = CGRect(x: 100, y: 80, width: 200, height: 160)
+        let pin = QuickShotLayout.pinButton(beside: selection, on: area, area: area, avoiding: [])
+        #expect(pin == CGRect(x: 312, y: 76, width: 32, height: 32))
+    }
+
+    @Test func fullDisplayPinIsEightPointsFromTheTopAndRightEdges() {
+        let safeArea = area.insetBy(dx: 22, dy: 28)
+        let controls = QuickShotLayout.place(dimensions: dimensions, toolbar: toolbar, selection: area, area: safeArea)
+        let pin = QuickShotLayout.pinButton(beside: area, on: area, area: safeArea,
+                                           avoiding: [controls.dimensions, controls.toolbar])
+        #expect(pin == CGRect(x: 674, y: 32, width: 32, height: 32))
+        #expect(!pin.intersects(controls.dimensions) && !pin.intersects(controls.toolbar))
+    }
+
     @Test(arguments: [false, true])
     func toolbarFitsAtTheBottomOfTheOpenSide(_ openOnRight: Bool) {
         let selection = CGRect(x: openOnRight ? area.minX : area.maxX - 200, y: area.minY,
@@ -58,6 +73,24 @@ struct QuickShotLayoutTests {
         #expect(placement.toolbar.maxY == area.maxY - QuickShotLayout.controlInset)
     }
 
+    @Test func badgeStaysOffTheTopEdgeOfASelectionAtTheTopOfTheScreen() {
+        let selection = CGRect(x: 55, y: 30, width: 260, height: 110)
+        let placement = QuickShotLayout.place(dimensions: dimensions, toolbar: toolbar,
+                                              selection: selection, area: area)
+        #expect(!placement.dimensions.intersects(selection))
+        #expect(!placement.dimensions.intersects(placement.toolbar))
+        #expect(area.contains(placement.dimensions))
+    }
+
+    @Test func badgeClearsTheCornerHandlesWhenNothingOutsideHasRoom() {
+        let selection = area.insetBy(dx: -20, dy: -25)
+        let placement = QuickShotLayout.place(dimensions: dimensions, toolbar: toolbar,
+                                              selection: selection, area: area)
+        let topBand = CGRect(x: selection.minX, y: area.minY, width: selection.width,
+                             height: ShotSelection.handleLength)
+        #expect(!placement.dimensions.intersects(topBand))
+    }
+
     @Test func narrowToolbarWrapsAllItemsInsideItsFrame() {
         let layout = QuickShotLayout.toolbar(dividers: [false, false, true, false, false, false], availableWidth: 98)
         #expect(layout.frames.count == 6)
@@ -90,10 +123,60 @@ struct QuickShotLayoutTests {
         #expect(placement.help.maxY < placement.panel.minY)
     }
 
-    private func stylePanel(anchor: CGRect, toolbar: CGRect) -> QuickShotLayout.StylePlacement {
+    @Test func stylePanelStaysOffTheSelectionWhenNeitherAboveNorBelowFits() {
+        let selection = CGRect(x: area.minX + 40, y: area.minY + 200, width: 300, height: 200)
+        let bar = CGRect(x: selection.minX, y: selection.maxY + 16, width: 300, height: toolbar.height)
+        let anchor = CGRect(x: bar.minX, y: bar.minY, width: 34, height: bar.height)
+        let placement = stylePanel(anchor: anchor, toolbar: bar, avoiding: [selection])
+        #expect(!placement.panel.intersects(selection))
+        #expect(area.contains(placement.panel))
+        #expect(placement.beside)
+        #expect(placement.panel.minX > bar.maxX)
+    }
+
+    @Test func stylePanelGoesAboveAToolbarThatSitsOverTheSelection() {
+        let selection = CGRect(x: area.minX + 40, y: area.minY + 150, width: 300, height: 300)
+        let bar = CGRect(x: selection.minX, y: selection.minY - 16 - toolbar.height,
+                         width: toolbar.width, height: toolbar.height)
+        let anchor = CGRect(x: bar.minX, y: bar.minY, width: 34, height: bar.height)
+        let placement = stylePanel(anchor: anchor, toolbar: bar, avoiding: [selection])
+        #expect(placement.above)
+        #expect(!placement.panel.intersects(selection))
+    }
+
+    @Test func stylePanelPicksTheLeastCoveringSpotWhenNothingIsClear() {
+        // A toolbar wider than the screen leaves no room beside it, nothing fits under it,
+        // and the selection reaches to just over it: every spot on screen touches the selection.
+        let bar = CGRect(x: area.minX, y: area.maxY - 60, width: area.width, height: toolbar.height)
+        let selection = CGRect(x: area.minX, y: area.minY + 40, width: area.width, height: bar.minY - 20 - area.minY - 40)
+        let anchor = CGRect(x: bar.minX, y: bar.minY, width: 34, height: bar.height)
+        let placement = stylePanel(anchor: anchor, toolbar: bar, avoiding: [selection])
+        #expect(area.contains(placement.panel))
+        #expect(placement.above)
+        #expect(selection.intersection(placement.panel).height < placement.panel.height)
+    }
+
+    @Test func textUsesTheSameStylePanelSizeAsRectangle() {
+        #expect(QuickShotStyleControls.size(for: .text) == QuickShotStyleControls.size(for: .rectangle))
+    }
+
+    @Test func fixedLayoutLeavesRoomForTheStylePanelUnderTheImage() {
+        let area = CGRect(x: 0, y: 0, width: 800, height: 900)
+        let reserve = QuickShotStyleControls.size.height
+        let layout = QuickShotLayout.fixed(image: CGSize(width: 400, height: 1200), toolbar: toolbar,
+                                           reserve: reserve, area: area)
+        let anchor = CGRect(x: layout.toolbar.minX, y: layout.toolbar.minY, width: 34, height: toolbar.height)
+        let placement = stylePanel(anchor: anchor, toolbar: layout.toolbar, avoiding: [layout.image], in: area)
+        #expect(!placement.panel.intersects(layout.image))
+        #expect(placement.panel.minY > layout.toolbar.maxY)
+        #expect(area.contains(placement.panel))
+    }
+
+    private func stylePanel(anchor: CGRect, toolbar: CGRect, avoiding obstacles: [CGRect] = [],
+                            in area: CGRect? = nil) -> QuickShotLayout.StylePlacement {
         QuickShotLayout.stylePanel(size: QuickShotStyleControls.size,
                                   help: CGSize(width: QuickShotStyleControls.helpWidth,
                                                height: QuickShotStyleControls.helpHeight),
-                                  anchor: anchor, toolbar: toolbar, avoiding: nil, area: area)
+                                  anchor: anchor, toolbar: toolbar, avoiding: obstacles, area: area ?? self.area)
     }
 }

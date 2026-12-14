@@ -4,20 +4,32 @@ import AppKit
 final class ShotWindowCaptureBatch {
     enum Outcome {
         case captured(ShotPlacedBitmap)
-        case failed(closedWindow: CGWindowID?)
+        case failed(closed: Set<CGWindowID>)
     }
 
+    typealias Capture = (CGWindowID, @escaping (NSImage?) -> Void) -> Process?
+
+    private let capture: Capture
+    private let closedWindows: (Set<CGWindowID>) -> Set<CGWindowID>
     private let entries: [ShotWindowTargets.Entry]
     private var completion: ((Outcome) -> Void)?
     private var process: Process?
     private var layers: [ShotPlacedBitmap] = []
 
-    init(entries: [ShotWindowTargets.Entry]) {
+    init(entries: [ShotWindowTargets.Entry],
+         closedWindows: @escaping (Set<CGWindowID>) -> Set<CGWindowID> = WindowServer.closedWindows,
+         capture: @escaping Capture = { ScreenshotManager.captureWindow($0, includingShadow: true, completion: $1) }) {
         self.entries = entries
+        self.closedWindows = closedWindows
+        self.capture = capture
     }
+
+    private var closed: Set<CGWindowID> { closedWindows(Set(entries.map(\.id))) }
 
     func start(completion: @escaping (Outcome) -> Void) {
         self.completion = completion
+        let closed = self.closed
+        guard closed.isEmpty else { return finish(.failed(closed: closed)) }
         captureNext()
     }
 
@@ -31,12 +43,11 @@ final class ShotWindowCaptureBatch {
         guard completion != nil else { return }
         guard layers.count < entries.count else { return compose() }
         let entry = entries[layers.count]
-        if WindowServer.isClosed(entry.id) { return finish(.failed(closedWindow: entry.id)) }
-        process = ScreenshotManager.captureWindow(entry.id, includingShadow: entries.count == 1) { [weak self] image in
+        process = capture(entry.id) { [weak self] image in
             guard let self, completion != nil else { return }
             process = nil
             guard let bitmap = ShotBitmap(capture: image) else {
-                return finish(.failed(closedWindow: WindowServer.isClosed(entry.id) ? entry.id : nil))
+                return finish(.failed(closed: closed))
             }
             layers.append(ShotPlacedBitmap(bitmap: bitmap, frame: entry.bounds))
             captureNext()
@@ -46,13 +57,13 @@ final class ShotWindowCaptureBatch {
     private func compose() {
         let layers = layers
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = if layers.count == 1, let layer = layers.first {
-                ShotPlacedBitmap.single(layer.bitmap, windowBounds: layer.frame, fallback: layer.frame)
-            } else {
-                ShotPlacedBitmap.composite(layers)
-            }
+            // Preserve alpha until all shadow-bearing layers have been drawn, then flatten once.
+            let result = ShotPlacedBitmap.composite(layers.map { .layer($0.bitmap, windowBounds: $0.frame) })
             DispatchQueue.main.async { [weak self] in
-                self?.finish(result.map(Outcome.captured) ?? .failed(closedWindow: nil))
+                guard let self, completion != nil else { return }
+                let closed = self.closed
+                if let result, closed.isEmpty { finish(.captured(result)) }
+                else { finish(.failed(closed: closed)) }
             }
         }
     }

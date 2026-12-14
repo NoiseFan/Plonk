@@ -5,17 +5,10 @@ struct ShotPlacedBitmap {
     let frame: CGRect
 
     // Global CG coordinates. The shadow bitmap can extend beyond the window frame.
-    static func single(_ bitmap: ShotBitmap, windowBounds: CGRect?, fallback: CGRect) -> Self? {
-        let frame = if let windowBounds {
-            alignedFrame(pixels: bitmap.size, content: opaqueBounds(of: bitmap.image),
-                         nominalSize: bitmap.displaySize, window: windowBounds)
-        } else {
-            CGRect(x: fallback.midX - bitmap.displaySize.width / 2,
-                   y: fallback.midY - bitmap.displaySize.height / 2,
-                   width: bitmap.displaySize.width, height: bitmap.displaySize.height)
-        }
-        guard let opaque = ShotBitmap(capture: bitmap.compositedOnWhite(), displaySize: frame.size) else { return nil }
-        return Self(bitmap: opaque, frame: frame)
+    static func layer(_ bitmap: ShotBitmap, windowBounds: CGRect) -> Self {
+        let frame = alignedFrame(pixels: bitmap.size, content: opaqueBounds(of: bitmap.image),
+                                 nominalSize: bitmap.displaySize, window: windowBounds)
+        return Self(bitmap: bitmap, frame: frame)
     }
 
     private static func alignedFrame(pixels: CGSize, content: CGRect?, nominalSize: CGSize, window: CGRect) -> CGRect {
@@ -24,9 +17,9 @@ struct ShotPlacedBitmap {
         if let content {
             let xScale = content.width / window.width
             let yScale = content.height / window.height
-            let scale = (xScale + yScale) / 2
+            let scale = ((xScale + yScale) / 2).rounded()
             // Translucent windows may have opaque areas that do not describe the frame.
-            if scale >= 0.95, scale <= maximumScale, abs(xScale - yScale) < scale * 0.03 {
+            if scale >= 0.95, scale <= maximumScale, abs(xScale - scale) < 0.03, abs(yScale - scale) < 0.03 {
                 return CGRect(x: window.minX - content.minX / scale, y: window.minY - content.minY / scale,
                               width: pixels.width / scale, height: pixels.height / scale)
             }
@@ -38,6 +31,11 @@ struct ShotPlacedBitmap {
 
     static func composite(_ backToFront: [Self]) -> Self? {
         guard let first = backToFront.first else { return nil }
+        if backToFront.count == 1 {
+            guard let opaque = ShotBitmap(capture: first.bitmap.compositedOnWhite(), displaySize: first.frame.size)
+            else { return nil }
+            return Self(bitmap: opaque, frame: first.frame)
+        }
         let frame = backToFront.dropFirst().reduce(first.frame) { $0.union($1.frame) }
         let scale = backToFront.map { $0.bitmap.size.width / $0.frame.width }.max() ?? 1
         guard let context = ShotBitmap.whiteBackgroundContext(width: Int(ceil(frame.width * scale)),

@@ -29,14 +29,16 @@ struct AnnotationStyleTests {
     }
 
     @Test(arguments: Annotation.Kind.styleOrder)
-    func widthWritesEachStepAndKeepsOtherTools(_ kind: Annotation.Kind) {
+    func widthWritesEachStepAndKeepsOtherTools(_ kind: Annotation.Kind) throws {
         let dir = TempDir()
         let store = ConfigStore(directory: dir.url)
         var expected = defaults
+        let path = try #require(kind.stylePath)
+        let expectedPath = try #require(stylePath(kind))
 
         for width in [21, 22] {
-            store.update { $0[keyPath: kind.stylePath].width = width }
-            expected[keyPath: stylePath(kind)].width = width
+            store.update { $0[keyPath: path].width = width }
+            expected[keyPath: expectedPath].width = width
 
             let reopened = ConfigStore(directory: dir.url)
             reopened.load()
@@ -45,12 +47,13 @@ struct AnnotationStyleTests {
     }
 
     @Test(arguments: Annotation.Kind.styleOrder)
-    func colorWritesPreserveWidthsAndOtherTools(_ kind: Annotation.Kind) {
+    func colorWritesPreserveWidthsAndOtherTools(_ kind: Annotation.Kind) throws {
         let dir = TempDir()
         let store = ConfigStore(directory: dir.url)
-        store.update { $0[keyPath: kind.stylePath].color = .purple }
+        let path = try #require(kind.stylePath)
+        store.update { $0[keyPath: path].color = .purple }
         var expected = defaults
-        expected[keyPath: stylePath(kind)].color = .purple
+        expected[keyPath: try #require(stylePath(kind))].color = .purple
 
         let reopened = ConfigStore(directory: dir.url)
         reopened.load()
@@ -69,22 +72,10 @@ struct AnnotationStyleTests {
 
     @Test(arguments: Annotation.Kind.styleOrder)
     func minimumAndMaximumRespectTheTool(_ kind: Annotation.Kind) {
+        let minimum = [.highlight: 5, .regionHighlight: 0][kind] ?? 1
         #expect(AnnotationStyle.draggedWidth(from: 8, horizontal: -100, vertical: 0, in: kind.widthRange)
-            == (kind == .highlight ? 5 : 1))
+            == minimum)
         #expect(AnnotationStyle.draggedWidth(from: 9998, horizontal: 8, vertical: 0, in: kind.widthRange) == 9999)
-    }
-
-    @Test func widthDraftStripsWhitespaceBeforeCountingDigits() {
-        #expect(AnnotationStyle.normalizeWidthDraft(" 1000\t") == "1000")
-    }
-
-    @Test func widthDraftKeepsAnOverlongIntegerWithinFourDigits() {
-        #expect(AnnotationStyle.normalizeWidthDraft("99999") == "9999")
-    }
-
-    @Test(arguments: ["1234.5", "1234x", "1234 5"])
-    func invalidWidthDraftNeverBecomesAValidInteger(_ draft: String) {
-        #expect(AnnotationStyle.parseWidth(AnnotationStyle.normalizeWidthDraft(draft)) == nil)
     }
 
     @Test(arguments: Annotation.Kind.styleOrder)
@@ -94,7 +85,7 @@ struct AnnotationStyleTests {
                                AnnotationStyle(width: 16, color: .red),
                                AnnotationStyle(width: 16, color: .green)].enumerated() {
             let y = CGFloat(index + 1) / 8
-            history.begin(kind, at: CGPoint(x: 0.125, y: y), style: style, pixelWidth: 1024)
+            history.begin(kind, at: CGPoint(x: 0.125, y: y), style: style, referenceWidth: 1024)
             history.end(at: CGPoint(x: 0.5, y: y + 0.0625))
         }
 
@@ -150,9 +141,10 @@ struct AnnotationStyleTests {
 
     private func draw(_ kind: Annotation.Kind, y: CGFloat, style: AnnotationStyle,
                       into history: inout AnnotationHistory, shapeHeight: CGFloat) {
-        let bottom = kind == .rectangle || kind == .ellipse ? y + shapeHeight : y
+        let isShape = kind == .rectangle || kind == .ellipse || kind == .regionHighlight
+        let bottom = isShape ? y + shapeHeight : y
         history.begin(kind, at: ImageFit.unitPoint(CGPoint(x: 240, y: y), in: sourceImage),
-                      style: style, pixelWidth: sourceImage.width)
+                      style: style, referenceWidth: sourceImage.width)
         history.end(at: ImageFit.unitPoint(CGPoint(x: 1060, y: bottom), in: sourceImage))
     }
 
@@ -193,7 +185,7 @@ struct AnnotationStyleTests {
 
     @MainActor
     private func dialScanline(width: Int, scale: Int) throws -> [CGFloat] {
-        let view = AnnotationWidthControl(width: .constant(width), range: 1...9999, hovering: .constant(false))
+        let view = AnnotationSizeControl(value: .constant(width), kind: .rectangle, hovering: .constant(false))
             .environment(\.displayScale, CGFloat(scale))
         let renderer = ImageRenderer(content: view)
         renderer.scale = CGFloat(scale)
@@ -219,17 +211,20 @@ struct AnnotationStyleTests {
 
     private var defaults: AnnotationStyles {
         let red = AnnotationStyle(width: 4, color: .red)
-        return AnnotationStyles(rectangle: red, ellipse: red, arrow: red,
+        return AnnotationStyles(rectangle: red, ellipse: red, line: red, arrow: red,
                                 highlight: AnnotationStyle(width: 20, color: .yellow), pen: red)
     }
 
-    private func stylePath(_ kind: Annotation.Kind) -> WritableKeyPath<AnnotationStyles, AnnotationStyle> {
+    private func stylePath(_ kind: Annotation.Kind) -> WritableKeyPath<AnnotationStyles, AnnotationStyle>? {
         switch kind {
         case .rectangle: \.rectangle
         case .ellipse: \.ellipse
+        case .line: \.line
         case .arrow: \.arrow
         case .highlight: \.highlight
         case .pen: \.pen
+        case .regionHighlight: \.regionHighlight
+        case .mosaic, .text: nil
         }
     }
 

@@ -3,6 +3,49 @@ import Testing
 @testable import plonk
 
 struct ShotRegionGestureTests {
+    @Test func aPressWithoutMovementIsAClick() {
+        var desktop = ShotRegionGesture(start: CGPoint(x: 10, y: 10), target: .desktop)
+        desktop.update(to: CGPoint(x: 10, y: 10))
+        #expect(!desktop.isDragging)
+        var window = ShotRegionGesture(start: CGPoint(x: 10, y: 10), target: .window(1))
+        window.update(to: CGPoint(x: 10, y: 10))
+        #expect(!window.isDragging)
+    }
+
+    @Test func anyMovementOffAWindowStartsADrag() {
+        var gesture = ShotRegionGesture(start: CGPoint(x: 10, y: 10), target: .desktop)
+        gesture.update(to: CGPoint(x: 10.5, y: 10))
+        #expect(gesture.isDragging)
+    }
+
+    @Test func onAWindowADragNeedsFourPoints() {
+        var gesture = ShotRegionGesture(start: CGPoint(x: 10, y: 10), target: .window(1))
+        gesture.update(to: CGPoint(x: 13, y: 12))
+        #expect(!gesture.isDragging)
+        gesture.update(to: CGPoint(x: 14, y: 10))
+        #expect(gesture.isDragging)
+    }
+
+    @Test func dragDistanceOnAWindowIsMeasuredFromTheStart() {
+        var gesture = ShotRegionGesture(start: CGPoint(x: 10, y: 10), target: .window(1))
+        gesture.update(to: CGPoint(x: 13, y: 10))
+        gesture.update(to: CGPoint(x: 10, y: 13))
+        #expect(!gesture.isDragging)
+        gesture.update(to: CGPoint(x: 13, y: 14))
+        #expect(gesture.isDragging)
+    }
+
+    @Test func endTracksThePointerAndADragNeverReverts() {
+        var gesture = ShotRegionGesture(start: CGPoint(x: 10, y: 10), target: .window(1))
+        #expect(gesture.end == gesture.start)
+        gesture.update(to: CGPoint(x: 40, y: 30))
+        #expect(gesture.end == CGPoint(x: 40, y: 30))
+        gesture.update(to: CGPoint(x: 11, y: 10))
+        #expect(gesture.isDragging)
+        #expect(gesture.end == CGPoint(x: 11, y: 10))
+        #expect(gesture.start == CGPoint(x: 10, y: 10))
+    }
+
     @Test func threePointMovementWithinTheSameWindowConfirmsIt() {
         var gesture = ShotRegionGesture(start: .zero, target: .window(1))
         let result = gesture.finish(at: CGPoint(x: 1.8, y: 2.4), target: .window(1))
@@ -62,5 +105,19 @@ struct ShotRegionGestureTests {
         var gesture = ShotRegionGesture(start: .zero, target: .desktop)
         let result = gesture.finish(at: CGPoint(x: 1, y: 1), target: .desktop)
         #expect(result == .region)
+    }
+
+    @Test func shiftDragAndReturnNeverCreateARegionOrToggleAWindow() {
+        var gesture = ShotRegionGesture(start: .zero, target: .window(1), extending: true)
+        gesture.update(to: CGPoint(x: 2.4, y: 3.2))
+        #expect(!gesture.isDragging)
+        #expect(gesture.finish(at: .zero, target: .window(1)) == .waiting)
+    }
+
+    @Test func shiftIgnoresDesktopAndBlockedClicks() {
+        for target in [ShotWindowTargets.Target.desktop, .blocked] {
+            var gesture = ShotRegionGesture(start: .zero, target: target, extending: true)
+            #expect(gesture.finish(at: .zero, target: target) == .waiting)
+        }
     }
 }

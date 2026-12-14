@@ -4,32 +4,42 @@ import AppKit
 final class QuickShotSession: NSObject {
     private let previousApp: NSRunningApplication?
     private let model: AppModel
-    private let folder: () -> String
+    private let lastRegion: ShotRegionRecord?
     private let annotation: ShotAnnotationState
-    private let onEditor: (NSImage, AnnotationHistory, ShotAnnotationState) -> Void
-    private let onFinish: (Bool, String?) -> Void
-    private var onClose: (() -> Void)?
+    let delivery: QuickShotDelivery
+    var onClose: (() -> Void)?
     var windows: [QuickShotWindow] = []
-    var displayCaptures: [Process] = []
+    private var inputMonitor: Any?
     var windowTargets = ShotWindowTargets(frontToBack: [])
     var windowSelection = ShotWindowSelection()
     var windowCapture: ShotWindowCaptureBatch?
-    private var inputMonitor: Any?
+    var snapping = false
+    var extending = false
+    lazy var magnifier = QuickShotMagnifierTracker(windows: { [weak self] in self?.windows ?? [] },
+                                                   isWaiting: { [weak self] in self?.canSample ?? false })
     private var pickerMonitor: Any?
     private var picker: Process?
     private var pickLocation: CGPoint?
+    var captureTask: Task<Void, Never>?
 
-    init(previousApp: NSRunningApplication?, model: AppModel, folder: @escaping () -> String,
+    init(previousApp: NSRunningApplication?, model: AppModel, lastRegion: ShotRegionRecord?,
+         rememberRegion: @escaping (ShotRegionRecord) -> Void, folder: @escaping () -> String,
          onClose: @escaping () -> Void,
-         onEditor: @escaping (NSImage, AnnotationHistory, ShotAnnotationState) -> Void,
-         onFinish: @escaping (Bool, String?) -> Void) {
+         onEditor: @escaping (ShotCrop, ShotAnnotationState) -> Void,
+         onFinish: @escaping (Bool, String?) -> Void, onImage: ((NSImage?) -> Void)? = nil,
+         pinMode: ShotPinMode? = nil, onPin: QuickShotDelivery.Pin? = nil) {
         self.previousApp = previousApp
         self.model = model
+        self.lastRegion = lastRegion
         annotation = ShotAnnotationState(defaults: model.config.shotAnnotationStyles)
-        self.folder = folder
+        delivery = QuickShotDelivery(folder: folder, annotation: annotation, rememberRegion: rememberRegion,
+                                     onEditor: onEditor, onFinish: onFinish,
+                                     afterCapture: model.config.shotAfterCapture, onImage: onImage,
+                                     pinMode: pinMode, onPin: onPin)
         self.onClose = onClose
-        self.onEditor = onEditor
-        self.onFinish = onFinish
+        super.init()
+        delivery.close = { [weak self] in self?.close(restoreFocus: $0) }
+        delivery.isOpen = { [weak self] in self?.onClose != nil }
     }
 
     func begin(_ mode: CaptureMode, screen: NSScreen?) {
@@ -38,23 +48,29 @@ final class QuickShotSession: NSObject {
         NotificationCenter.default.addObserver(
             self, selector: #selector(cancel), name: NSApplication.didChangeScreenParametersNotification, object: NSApp
         )
-        if mode != .window {
-            NSWorkspace.shared.notificationCenter.addObserver(
-                self, selector: #selector(frontmostAppChanged), name: NSWorkspace.didActivateApplicationNotification,
-                object: nil
-            )
-        }
-        // Give the window server a turn after ordering Plonk's windows out.
-        DispatchQueue.main.async { [weak self] in
-            guard let self, onClose != nil else { return }
-            switch mode {
-            case .region: captureRegions(screens)
-            case .window: pickWindow()
-            case .screen:
-                guard let screen else { return captureFailed() }
-                captureRegions([screen], selectingEntireDisplay: true)
+        switch mode {
+        case .region:
+            watchForAppSwitch()
+            captureDisplays(screens)
+        case .window:
+            // Give the window server a turn after ordering Plonk's windows out.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, onClose != nil else { return }
+                pickWindow()
             }
+        case .screen:
+            guard let screen else { return captureFailed() }
+            watchForAppSwitch()
+            // The whole display is what F gives; it is no region worth keeping for R.
+            delivery.remembersRegion = false
+            captureDisplays([screen], selectingEntireDisplay: true)
         }
+    }
+    private func watchForAppSwitch() {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(frontmostAppChanged), name: NSWorkspace.didActivateApplicationNotification,
+            object: nil
+        )
     }
 
     private func pickWindow() {
@@ -67,7 +83,7 @@ final class QuickShotSession: NSObject {
             stopPicker()
             switch result {
             case .captured(let image):
-                preparePickedWindow(image, from: candidates, at: pickLocation ?? NSEvent.mouseLocation)
+                preparePickedWindow(image, candidates: candidates, at: pickLocation ?? NSEvent.mouseLocation)
             case .noImage where CGPreflightScreenCaptureAccess():
                 cancel()
             default:
@@ -83,75 +99,97 @@ final class QuickShotSession: NSObject {
         picker = nil
     }
 
-    @discardableResult
-    func addWindow(for screen: NSScreen, bitmap: ShotBitmap, preview: QuickShotWindowPreview? = nil,
-                   showsToolbar: Bool = true) -> QuickShotWindow {
-        let window = QuickShotWindow(screen: screen, bitmap: bitmap, preview: preview, showsToolbar: showsToolbar,
-                                     model: model, annotation: annotation)
+    func addWindow(for screen: NSScreen, bitmap: ShotBitmap, fixed: Bool) -> QuickShotWindow {
+        let window = QuickShotWindow(frame: screen.frame, visibleFrame: screen.visibleFrame, bitmap: bitmap,
+                                     fixed: fixed, model: model, annotation: annotation,
+                                     regionDisplay: .init(screen: screen, bitmap: bitmap), lastRegion: lastRegion,
+                                     allowsColorCopy: delivery.allowsColorCopy, pinMode: fixed ? nil : delivery.pinMode,
+                                     pinDisplayID: ScreenIdentity.displayID(for: screen))
+        window.isPinPending = { [weak delivery] in delivery?.isPinPending == true }
         window.canvas.onCancel = { [weak self] in self?.cancel() }
-        window.canvas.onSelect = { [weak self, weak window] in
-            guard let self else { return }
-            _ = windowSelection.take()
-            windows.filter { $0 !== window }.forEach { $0.canvas.clearSelection() }
-            updateSelectionFeedback()
+        if !fixed {
+            window.onRegionPointerChange = { [weak self] point in self?.updatePointer(at: point) }
         }
-        window.canvas.onRegionGestureChange = { [weak self] in self?.regionGestureChanged() }
-        window.canvas.onSelectDisplay = { [weak self, weak window] in
-            guard let window else { return }
-            self?.selectEntireDisplay(in: window)
+        window.canvas.onSelect = { [weak self, weak window] in
+            if let window { self?.selectionReady(in: window) }
+        }
+        window.canvas.onDragStateChange = { [weak self] in self?.updateSelectionHints() }
+        window.canvas.onSelectDisplay = { [weak self, weak window] byClick in
+            // A selection that finishes the capture at once should not follow from a stray click.
+            guard let self, let window, !(byClick && delivery.completesOnSelect) else { return }
+            selectEntireDisplay(in: window)
+        }
+        window.canvas.marksAnywhere = { [weak self] in
+            self?.windows.contains { $0.canvas.hasMarks } ?? false
         }
         window.canvas.onOutput = { [weak self, weak window] action, crop in
             guard let self, let window, onClose != nil else { return }
-            perform(action, crop: crop, in: window)
+            delivery.perform(action, crop: crop, in: window)
         }
         windows.append(window)
         return window
     }
 
-    var isOpen: Bool { onClose != nil }
-
-    var isWaitingForSelection: Bool {
-        windowCapture == nil && windows.allSatisfy { $0.canvas.isWaitingForSelection }
-    }
-
-    func updateSelectionFeedback() {
-        let visible = isWaitingForSelection
-        windows.forEach { $0.canvas.showHint(visible) }
-        updateWindowHighlight()
+    func selectionReady(in window: QuickShotWindow) {
+        guard !delivery.completeSelection(in: window) else { return }
+        windows.filter { $0 !== window }.forEach { $0.canvas.clearSelection() }
+        updateSelectionHints()
     }
 
     func selectEntireDisplay(in window: QuickShotWindow) {
-        guard isWaitingForSelection, windowSelection.ids.isEmpty, windows.contains(where: { $0 === window })
-        else { return }
-        window.canvas.selectEntireDisplay()
+        guard windows.contains(where: { $0 === window }), !windows.contains(where: \.canvas.hasMarks) else { return }
+        window.canvas.select()
+        guard onClose != nil else { return }
         if window.isVisible { focus(window) }
-        windows.filter { $0 !== window }.forEach { $0.orderOut(nil) }
+        windows.filter { $0 !== window }.forEach(dismiss)
         windows = [window]
     }
 
-    func present(focusing preferred: QuickShotWindow? = nil) {
-        if inputMonitor == nil {
-            NSWorkspace.shared.notificationCenter.removeObserver(self)
+    func present() {
+        guard onClose != nil else { return }
+        if inputMonitor == nil { monitorInput() }
+        extending = snapping && NSEvent.modifierFlags.contains(.shift)
+        updateSelectionHints()
+        for window in windows {
             NotificationCenter.default.addObserver(
-                self, selector: #selector(cancelOnAppSwitch), name: NSApplication.didResignActiveNotification,
-                object: NSApp
+                self, selector: #selector(windowResignedKey), name: NSWindow.didResignKeyNotification, object: window
             )
-            inputMonitor = NSEvent.addLocalMonitorForEvents(
-                matching: [.keyDown, .flagsChanged, .mouseMoved, .mouseEntered, .mouseExited,
-                           .leftMouseDown, .leftMouseDragged, .leftMouseUp]
-            ) { [weak self] event in
-                guard let self else { return event }
-                return handleInput(event)
-            }
+            window.show()
         }
-        updateSelectionFeedback()
-        windows.forEach { $0.orderFrontRegardless() }
-        NSApp.activate(ignoringOtherApps: true)
-        if let target = preferred ?? window(at: NSEvent.mouseLocation) ?? windows.first { focus(target) }
+        if let target = windowUnderPointer ?? windows.first { focus(target) }
     }
 
-    func window(at point: CGPoint) -> QuickShotWindow? {
-        windows.first { $0.frame.contains(point) }
+    private func monitorInput() {
+        // App switches still report while a Save As sheet holds the keyboard.
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        watchForAppSwitch()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(cancelOnAppSwitch), name: NSApplication.didResignActiveNotification,
+            object: NSApp
+        )
+        inputMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.keyDown, .flagsChanged, .mouseMoved, .mouseEntered, .mouseExited,
+                       .leftMouseDown, .leftMouseDragged, .leftMouseUp]
+        ) { [weak self] event in
+            guard let self else { return event }
+            switch event.type {
+            case .keyDown: return handleShortcut(event) ? nil : event
+            case .flagsChanged: shiftChanged(held: event.modifierFlags.contains(.shift))
+            case .mouseMoved, .mouseEntered, .mouseExited:
+                updatePointer(at: event.type == .mouseMoved
+                    ? event.window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
+                    : NSEvent.mouseLocation)
+            default:
+                if windowCapture != nil { return nil }
+                if event.type == .leftMouseDown { updatePointer(at: NSEvent.mouseLocation) }
+            }
+            return event
+        }
+    }
+
+    private var windowUnderPointer: QuickShotWindow? {
+        let pointer = NSEvent.mouseLocation
+        return windows.first { NSMouseInRect(pointer, $0.frame, false) }
     }
 
     private func focus(_ window: QuickShotWindow) {
@@ -159,42 +197,51 @@ final class QuickShotSession: NSObject {
         window.makeFirstResponder(window.canvas)
     }
 
-    private func handleInput(_ event: NSEvent) -> NSEvent? {
-        switch event.type {
-        case .keyDown:
-            return handleShortcut(event) ? nil : event
-        case .flagsChanged:
-            let shiftHeld = event.modifierFlags.contains(.shift)
-            finishWindowSelectionIfReady(shiftHeld: shiftHeld)
-            updateWindowHighlight(extending: shiftHeld)
-        case .leftMouseDown, .leftMouseDragged, .leftMouseUp:
-            if windowCapture != nil { return nil }
-            if event.type == .leftMouseDown, let window = event.window {
-                updateWindowHighlight(at: window.convertPoint(toScreen: event.locationInWindow))
-            }
-        case .mouseMoved, .mouseEntered, .mouseExited:
-            updateWindowHighlight()
-        default:
-            break
-        }
-        return event
-    }
-
     private func handleShortcut(_ event: NSEvent) -> Bool {
-        guard let keyWindow = windows.first(where: \.isKeyWindow), let command = keyWindow.shortcut(for: event) else {
+        guard let window = windows.first(where: \.isKeyWindow), let command = window.shortcut(for: event) else {
             return false
         }
-        if command == .selectDisplay {
-            if NSEvent.pressedMouseButtons & 1 == 0, let target = window(at: NSEvent.mouseLocation) {
-                selectEntireDisplay(in: target)
+        if (delivery.isPinPending || windowCapture != nil || extending) && command != .cancel { return true }
+        if command == .pin && (window.canvas.pinMode == nil || !window.canvas.hasSelection) { return false }
+        switch command {
+        case .selectDisplay:
+            guard NSEvent.pressedMouseButtons & 1 == 0, let target = windowUnderPointer else { break }
+            selectEntireDisplay(in: target)
+            magnifier.update(at: NSEvent.mouseLocation)
+        case .restoreRegion:
+            // Only from an empty start, as the hint offers it: never over a selection.
+            guard isWaitingForSelection, NSEvent.pressedMouseButtons & 1 == 0,
+                  let target = windows.first(where: { $0.restorableRegion != nil }) else { break }
+            target.canvas.select(target.restorableRegion)
+            guard onClose != nil else { break }
+            focus(target)
+            magnifier.update(at: NSEvent.mouseLocation)
+        case .copyColor:
+            // Copying ends the capture, so it must not throw away marks drawn on a selection.
+            if delivery.allowsColorCopy, let hex = magnifier.hex, !windows.contains(where: \.canvas.hasMarks) {
+                NSPasteboard.general.replaceContents(with: hex)
+                close(restoreFocus: true)
+                HUD.shared.show(.hudCopied(hex))
             }
-        } else if command == .cancel {
-            keyWindow.canvas.handle(command)
-        } else if windowCapture == nil, !keyWindow.canvas.isTrackingPointer {
-            let target = windows.first { $0.canvas.hasSelection } ?? keyWindow
+        case .zoomMagnifier(let increasing): magnifier.zoom(increasing: increasing)
+        case .cancel:
+            window.canvas.handle(command)
+        default:
+            guard !window.canvas.isTrackingPointer else { break }
+            let target = windows.first { $0.canvas.hasSelection } ?? window
             target.canvas.handle(command)
         }
         return true
+    }
+
+    @objc private func windowResignedKey() {
+        // Another display's panel or the Save As sheet can take focus during this event.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, onClose != nil,
+                  !windows.contains(where: { $0.isKeyWindow || $0.attachedSheet?.isKeyWindow == true })
+            else { return }
+            cancel()
+        }
     }
 
     func captureFailed() {
@@ -202,86 +249,44 @@ final class QuickShotSession: NSObject {
         HUD.shared.show(.shotCaptureFailed)
     }
 
-    private func perform(_ action: QuickShotOutput, crop: ShotCrop, in window: QuickShotWindow) {
-        switch action {
-        case .editor:
-            close(restoreFocus: false)
-            onEditor(crop.image, crop.history, annotation)
-        case .copy:
-            guard let image = render(crop) else { return }
-            guard ScreenshotManager.copyToClipboard(image) else {
-                HUD.shared.show(.shotCopyFailed)
-                return
-            }
-            close(restoreFocus: true)
-            onFinish(true, nil)
-        case .save:
-            save(crop, to: .folder(folder()))
-        case .saveAs:
-            guard window.attachedSheet == nil else { return }
-            let panel = ShotSavePanel.make(in: folder())
-            panel.beginSheetModal(for: window) { [weak self] response in
-                guard let self, onClose != nil, response == .OK, let url = panel.url else { return }
-                save(crop, to: .path(url.path))
-            }
-        }
-    }
-
-    private func render(_ crop: ShotCrop) -> NSImage? {
-        let image = crop.rendered()
-        if image == nil { HUD.shared.show(.shotEditorRenderFailed) }
-        return image
-    }
-
-    private func save(_ crop: ShotCrop, to destination: ScreenshotManager.Destination) {
-        guard let image = render(crop) else { return }
-        guard let path = ScreenshotManager.save(image, to: destination) else {
-            HUD.shared.show(.shotEditorWriteFailed)
-            return
-        }
-        close(restoreFocus: true)
-        onFinish(false, path)
-    }
-
-    @objc private func cancel() {
-        close(restoreFocus: true)
-    }
+    @objc private func cancel() { close(restoreFocus: true) }
 
     var hasSwitchedApps: Bool {
         guard let frontmost = NSWorkspace.shared.frontmostApplication, let previousApp else { return false }
-        return frontmost.processIdentifier != previousApp.processIdentifier
+        let pid = frontmost.processIdentifier
+        return pid != previousApp.processIdentifier && pid != ProcessInfo.processInfo.processIdentifier
     }
-
     @objc private func frontmostAppChanged() {
         if hasSwitchedApps { cancelOnAppSwitch() }
     }
 
-    @objc func cancelOnAppSwitch() {
-        close(restoreFocus: false)
+    @objc func cancelOnAppSwitch() { close(restoreFocus: false) }
+    func dismiss(_ window: QuickShotWindow) {
+        if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
+        window.orderOut(nil)
     }
 
     private func close(restoreFocus: Bool) {
         guard let onClose else { return }
         let shouldRestore = restoreFocus && NSApp.isActive
         self.onClose = nil
+        captureTask?.cancel()
+        captureTask = nil
         stopPicker()
-        windowCapture?.cancel()
-        windowCapture = nil
-        displayCaptures.filter(\.isRunning).forEach { $0.terminate() }
-        displayCaptures.removeAll()
         NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         if let inputMonitor { NSEvent.removeMonitor(inputMonitor) }
         inputMonitor = nil
-        for window in windows {
-            if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
-            window.orderOut(nil)
-        }
+        windowCapture?.cancel()
+        windowCapture = nil
+        magnifier.stop()
+        windows.forEach(dismiss)
         windows.removeAll()
         onClose()
         if shouldRestore, let previousApp,
            previousApp.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             previousApp.activate()
         }
+        delivery.cancelPendingCapture()
     }
 }

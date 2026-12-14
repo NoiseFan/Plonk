@@ -1,7 +1,7 @@
 import AppKit
 
 final class QuickShotToolbar: NSView {
-    enum Action {
+    enum Action: Equatable {
         case tool(Annotation.Kind?)
         case undo
         case redo
@@ -12,6 +12,10 @@ final class QuickShotToolbar: NSView {
     private var tools: [(QuickShotButton, Annotation.Kind?)] = []
     private let undo: QuickShotButton
     private let redo: QuickShotButton
+    /// Shared with the style panel, which reads as part of the toolbar.
+    static let surface = NSColor(srgbRed: 41 / 255, green: 45 / 255, blue: 52 / 255, alpha: 1)
+    static let edge = NSColor.white.withAlphaComponent(0.13)
+
     var accent = NSColor.controlAccentColor {
         didSet { tintTools() }
     }
@@ -21,10 +25,10 @@ final class QuickShotToolbar: NSView {
         redo = QuickShotButton(symbol: "arrow.uturn.forward", title: .shotEditorRedo) { perform(.redo) }
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.backgroundColor = NSColor(srgbRed: 41 / 255, green: 45 / 255, blue: 52 / 255, alpha: 1).cgColor
+        layer?.backgroundColor = Self.surface.cgColor
         layer?.cornerRadius = 21
         layer?.borderWidth = 1
-        layer?.borderColor = NSColor.white.withAlphaComponent(0.13).cgColor
+        layer?.borderColor = Self.edge.cgColor
         layer?.shadowColor = NSColor.black.cgColor
         layer?.shadowOpacity = 0.4
         layer?.shadowRadius = 8
@@ -40,7 +44,9 @@ final class QuickShotToolbar: NSView {
             tools.append((move, nil))
         }
         tools += Annotation.Kind.quickShotOrder.map { kind in
-            (QuickShotButton(symbol: kind.symbol, title: kind.title) { perform(.tool(kind)) }, kind)
+            let button = QuickShotButton(symbol: kind.symbol, title: kind.title) { perform(.tool(kind)) }
+            if kind == .text { button.setGlyph(.annotationTextGlyph) }
+            return (button, kind)
         }
         tools.forEach { addSubview($0.0) }
         addDivider()
@@ -71,11 +77,11 @@ final class QuickShotToolbar: NSView {
         addSubview(divider)
     }
 
-    func update(tool: Annotation.Kind?, history: AnnotationHistory) {
+    func update(tool: Annotation.Kind?, canUndo: Bool, canRedo: Bool) {
         for (button, kind) in tools { button.isSelectedTool = kind == tool }
         tintTools()
-        undo.isEnabled = history.canUndo
-        redo.isEnabled = history.canRedo
+        undo.isEnabled = canUndo
+        redo.isEnabled = canRedo
     }
 
     func anchor(for tool: Annotation.Kind) -> CGRect? {

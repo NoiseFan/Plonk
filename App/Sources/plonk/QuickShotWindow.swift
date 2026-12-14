@@ -1,42 +1,79 @@
 import AppKit
 
-final class QuickShotWindow: NSWindow {
+final class QuickShotWindow: NSPanel {
     let canvas: QuickShotCanvas
-    let displayFrame: CGRect
+    /// Region captures only: a window capture has no boundary to line up.
+    let magnifier: QuickShotMagnifier?
+    /// What a region copied, saved or opened from here is keyed to: the display and its geometry now.
+    let regionDisplay: ShotRegionRecord.Display?
+    /// The last region used, in pixels, when it was taken on this display as it is now.
+    let restorableRegion: CGRect?
+    var onRegionPointerChange: ((CGPoint) -> Void)?
     private var interactingWithStyle = false
+    private let pinDisplayID: CGDirectDisplayID?
+    var isPinPending: () -> Bool = { false }
 
-    init(screen: NSScreen, bitmap: ShotBitmap, preview: QuickShotWindowPreview? = nil, showsToolbar: Bool = true,
-         model: AppModel, annotation: ShotAnnotationState) {
-        let frame = screen.frame
-        let display = CGSpace.flip(frame)
-        displayFrame = display
-        let visible = screen.visibleFrame
+    /// `regionDisplay` is nil for a window capture, which never offers or keeps a region.
+    init(frame: CGRect, visibleFrame visible: CGRect, bitmap: ShotBitmap, fixed: Bool, model: AppModel,
+         annotation: ShotAnnotationState, regionDisplay: ShotRegionRecord.Display? = nil,
+         lastRegion: ShotRegionRecord? = nil, allowsColorCopy: Bool = true, pinMode: ShotPinMode? = nil,
+         pinDisplayID: CGDirectDisplayID? = nil) {
         let safeArea = CGRect(x: visible.minX - frame.minX, y: frame.maxY - visible.maxY,
                               width: visible.width, height: visible.height)
-        let placement = preview.map {
-            QuickShotCanvas.Preview(state: $0, frame: $0.capture.frame.offsetBy(dx: -display.minX, dy: -display.minY),
-                                    showsToolbar: showsToolbar)
+        canvas = QuickShotCanvas(bitmap: bitmap, size: frame.size, safeArea: safeArea, fixed: fixed,
+                                 model: model, annotation: annotation, pinMode: pinMode)
+        self.pinDisplayID = pinDisplayID
+        magnifier = fixed ? nil : QuickShotMagnifier(image: bitmap.image)
+        self.regionDisplay = fixed ? nil : regionDisplay
+        restorableRegion = lastRegion?.rect(on: self.regionDisplay)
+        if restorableRegion != nil || !allowsColorCopy {
+            var tips: [LocalizedStringResource] = [.shotSelectDisplayHint]
+            if restorableRegion != nil { tips.append(.shotRestoreRegionHint) }
+            if allowsColorCopy { tips.append(.shotCopyColorHint) }
+            canvas.hint?.setTips(tips)
         }
-        canvas = QuickShotCanvas(bitmap: bitmap, size: frame.size, safeArea: safeArea, preview: placement,
-                                 model: model, annotation: annotation)
-        super.init(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         setFrame(frame, display: false)
-        if preview != nil {
+        if fixed {
             isOpaque = false
             backgroundColor = .clear
             hasShadow = false
         }
         isReleasedWhenClosed = false
+        hidesOnDeactivate = false
+        animationBehavior = .none
         level = .screenSaver
         acceptsMouseMovedEvents = true
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         contentView = canvas
+        if let magnifier { canvas.addSubview(magnifier) }
         initialFirstResponder = canvas
     }
 
     override var canBecomeKey: Bool { true }
 
+    func show() {
+        canvas.layoutSubtreeIfNeeded()
+        display()
+        orderFrontRegardless()
+    }
+
+    func canvasPoint(at screenPoint: CGPoint) -> CGPoint {
+        canvas.convert(convertPoint(fromScreen: screenPoint), from: nil)
+    }
+
+    func pinSource(for crop: ShotCrop) -> PinnedShotSource? {
+        guard let pinDisplayID, let regionDisplay else { return nil }
+        return PinnedShotSource(displayID: pinDisplayID, displayFrame: frame,
+                                bitmapSize: regionDisplay.pixels, pixelSelection: crop.rect)
+    }
+
     override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown, .leftMouseDragged, .leftMouseUp, .rightMouseDown, .rightMouseUp:
+            if isPinPending() { return }
+        default: break
+        }
         if event.type == .leftMouseDown, attachedSheet == nil {
             interactingWithStyle = canvas.handlesStyleClick(at: event.locationInWindow)
             if !interactingWithStyle, canvas.selectDimension(at: event.locationInWindow) { return }
@@ -44,13 +81,30 @@ final class QuickShotWindow: NSWindow {
         super.sendEvent(event)
         if event.type == .leftMouseUp, interactingWithStyle {
             interactingWithStyle = false
-            makeFirstResponder(canvas)
+            canvas.restoreFocusAfterStyleClick()
+        }
+        switch event.type {
+        case .leftMouseDown, .leftMouseDragged, .leftMouseUp:
+            onRegionPointerChange?(convertPoint(toScreen: event.locationInWindow))
+        default:
+            break
         }
     }
 
     func shortcut(for event: NSEvent) -> ShotKeyCommand? {
-        guard isKeyWindow, (event.window == nil || event.window === self),
-              attachedSheet == nil, firstResponder === canvas else { return nil }
-        return ShotKeyCommand(keyCode: Int(event.keyCode), flags: event.modifierFlags, repeating: event.isARepeat)
+        guard isKeyWindow, (event.window == nil || event.window === self), attachedSheet == nil else { return nil }
+        let command = ShotKeyCommand(keyCode: Int(event.keyCode), characters: event.charactersIgnoringModifiers,
+                                     flags: event.modifierFlags, repeating: event.isARepeat)
+        if firstResponder === canvas { return command }
+        // Native text views and field editors handle their own Escape.
+        return command == .cancel && !(firstResponder is NSTextView) ? command : nil
+    }
+}
+
+extension ShotRegionRecord.Display {
+    /// The display a region is taken on, and the geometry it has now.
+    init?(screen: NSScreen, bitmap: ShotBitmap) {
+        guard let uuid = ScreenIdentity.uuid(for: screen) else { return nil }
+        self.init(uuid: uuid, pixels: bitmap.size, points: bitmap.displaySize, scale: screen.backingScaleFactor)
     }
 }

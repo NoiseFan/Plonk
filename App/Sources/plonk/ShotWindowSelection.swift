@@ -2,13 +2,18 @@ import CoreGraphics
 
 struct ShotWindowSelection {
     private(set) var ids: Set<CGWindowID> = []
+    private(set) var display: CGRect?
 
-    mutating func toggle(_ id: CGWindowID) {
+    func accepts(_ frame: CGRect) -> Bool { display == nil || display == frame }
+
+    mutating func toggle(_ id: CGWindowID, on frame: CGRect) {
+        guard accepts(frame) else { return }
         if !ids.insert(id).inserted { ids.remove(id) }
+        display = ids.isEmpty ? nil : frame
     }
 
     mutating func take() -> Set<CGWindowID> {
-        defer { ids.removeAll() }
+        defer { self = Self() }
         return ids
     }
 }

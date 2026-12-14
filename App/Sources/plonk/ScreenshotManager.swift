@@ -9,6 +9,8 @@ enum CaptureMode: String {
     case window
     case screen
 
+    var quickShotNeedsHiddenWindows: Bool { self == .window }
+
     /// Read out loud rather than sent over the API, which uses `rawValue`.
     var title: LocalizedStringResource {
         switch self {
@@ -50,9 +52,7 @@ enum ScreenshotManager {
     /// `completion` runs on the main queue with nil when the user cancels.
     static func capture(_ mode: CaptureMode, completion: @escaping (NSImage?) -> Void) {
         if mode == .window {
-            launch(mode.arguments, prepareImage: { ShotBitmap(capture: $0)?.compositedOnWhite() }) {
-                completion($0.image)
-            }
+            launch(mode.arguments, whiteBackground: true) { completion($0.image) }
         } else {
             run(mode.arguments, completion: completion)
         }
@@ -69,16 +69,11 @@ enum ScreenshotManager {
 
     /// Photographs one window by id, whatever is stacked on top of it, and
     /// without raising it or taking focus. `-l` asks the window server for that
-    /// window's own image rather than for the pixels standing where it is.
+    /// window's own image. Agent captures omit shadows by default.
     @discardableResult
     static func captureWindow(_ id: CGWindowID, includingShadow: Bool = false,
                               completion: @escaping (NSImage?) -> Void) -> Process? {
         run((includingShadow ? [] : ["-o"]) + ["-l", String(id)], completion: completion)
-    }
-
-    @discardableResult
-    static func captureDisplay(_ screen: NSScreen, completion: @escaping (NSImage?) -> Void) -> Process? {
-        captureRegion(CGSpace.flip(screen.frame), completion: completion)
     }
 
     enum CaptureOutcome {
@@ -92,6 +87,7 @@ enum ScreenshotManager {
         }
     }
 
+    @discardableResult
     static func pickWindow(completion: @escaping (CaptureOutcome) -> Void) -> Process? {
         launch(CaptureMode.window.arguments, completion: completion)
     }
@@ -102,7 +98,7 @@ enum ScreenshotManager {
     }
 
     @discardableResult
-    private static func launch(_ arguments: [String], prepareImage: @escaping (NSImage) -> NSImage? = { $0 },
+    private static func launch(_ arguments: [String], whiteBackground: Bool = false,
                                completion: @escaping (CaptureOutcome) -> Void) -> Process? {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("plonk-capture-\(UUID().uuidString).png")
@@ -110,12 +106,19 @@ enum ScreenshotManager {
         task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         task.arguments = ["-x"] + arguments + [url.path]
         task.terminationHandler = { finished in
+            // No file is not a failure by itself: interactive modes exit with no image when
+            // the user backs out, and callers tell that from a refusal by the permission.
             let result: CaptureOutcome
-            if finished.terminationStatus != 0 {
-                result = .failed
-            } else if let image = NSImage(contentsOf: url) {
-                result = prepareImage(image).map(CaptureOutcome.captured) ?? .failed
+            if let image = NSImage(contentsOf: url) {
+                if whiteBackground {
+                    result = ShotBitmap(capture: image)?.compositedOnWhite().map(CaptureOutcome.captured) ?? .failed
+                } else {
+                    result = .captured(image)
+                }
             } else {
+                if finished.terminationStatus != 0 {
+                    NSLog("Plonk: screencapture exited \(finished.terminationStatus) with no image")
+                }
                 result = .noImage
             }
             try? FileManager.default.removeItem(at: url)

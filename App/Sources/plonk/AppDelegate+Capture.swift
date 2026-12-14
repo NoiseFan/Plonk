@@ -17,6 +17,14 @@ extension AppDelegate {
             guard let self else { return done(nil) }
             runCapture(mode, openEditor: annotate, completion: done)
         }
+        shots.captureText = { [weak self] mode, done in
+            guard let self else { return done(nil) }
+            if mode == .region {
+                startQuickShot(.region, onImage: done)
+            } else {
+                runCapture(mode, openEditor: false, completion: done)
+            }
+        }
         shots.captureWindow = { [weak self] query, annotate, done in
             guard let self else { return done(.failure(.shuttingDown)) }
             runWindowCapture(query, openEditor: annotate, completion: done)
@@ -40,7 +48,7 @@ extension AppDelegate {
     /// clipboard, and the HUD shows what was read so a bad crop is obvious
     /// without pasting it somewhere first.
     func captureText() {
-        runCapture(.region, openEditor: false) { [weak self] image in
+        startQuickShot(.region) { [weak self] image in
             guard let self, let image else { return }
             TextExtractor.recognize(in: image, languages: store.config.textLanguages) { result in
                 switch result {
@@ -61,62 +69,74 @@ extension AppDelegate {
     }
 
     func captureManually(_ mode: CaptureMode) {
-        guard quickShot == nil, captureDepth == 0 else { return }
-        let screen = mode == .screen ? ScreenIdentity.screen(at: NSEvent.mouseLocation) : nil
-        if mode == .screen, screen == nil { return HUD.shared.show(.shotCaptureFailed) }
-        if store.config.shotAfterCapture == .editor {
-            runCapture(mode, openEditor: true, screen: screen) { image in
-                if image == nil, mode == .screen { HUD.shared.show(.shotCaptureFailed) }
-            }
-        } else {
-            guard mode == .window || CGPreflightScreenCaptureAccess() else {
-                return HUD.shared.show(.shotCaptureFailed)
-            }
-            MainActor.assumeIsolated { beginQuickShot(mode, screen: screen) }
-        }
+        startQuickShot(mode)
     }
 
-    @MainActor private func beginQuickShot(_ mode: CaptureMode, screen: NSScreen?) {
+    private func startQuickShot(_ mode: CaptureMode, onImage: ((NSImage?) -> Void)? = nil) {
+        guard quickShot == nil, captureDepth == 0 else {
+            onImage?(nil)
+            return
+        }
+        let screen = mode == .screen ? ScreenIdentity.screen(at: NSEvent.mouseLocation) : nil
+        guard mode == .window || CGPreflightScreenCaptureAccess() else {
+            // The permission request may wait for the user to answer.
+            DispatchQueue.global(qos: .userInitiated).async { _ = CGRequestScreenCaptureAccess() }
+            HUD.shared.show(.shotCaptureFailed)
+            onImage?(nil)
+            return
+        }
+        MainActor.assumeIsolated { beginQuickShot(mode, screen: screen, onImage: onImage) }
+    }
+
+    @MainActor private func beginQuickShot(_ mode: CaptureMode, screen: NSScreen?,
+                                          onImage: ((NSImage?) -> Void)?) {
         let previousWindow = NSApp.keyWindow
         let previousApp = NSWorkspace.shared.frontmostApplication
         hotkeys.setSuspended(true) { action, shortcut in
             action == .captureRegion && ShotKeyCommand(hotkey: shortcut) == nil
         }
         HUD.shared.dismiss()
-        let hidden = hideOwnWindows()
-        let session = QuickShotSession(previousApp: previousApp, model: model, folder: { [weak self] in
+        let hidden = mode.quickShotNeedsHiddenWindows ? hideOwnWindows() : nil
+        if hidden == nil { suspendCaptureOverlays() }
+        let session = QuickShotSession(previousApp: previousApp, model: model, lastRegion: lastShotRegion,
+                                       rememberRegion: { [weak self] in self?.lastShotRegion = $0 },
+                                       folder: { [weak self] in
             self?.store.config.shotFolder ?? Config().shotFolder
         }, onClose: { [weak self, weak previousWindow] in
             guard let self else { return }
             quickShot = nil
-            showOwnWindows(hidden)
+            if let hidden {
+                showOwnWindows(hidden)
+            } else {
+                resumeCaptureOverlays()
+            }
             if NSApp.isActive, let previousWindow, previousWindow.isVisible {
                 previousWindow.makeKey()
             }
             hotkeys.setSuspended(false)
             refreshHotkeyModel()
-        }, onEditor: { [weak self] image, history, annotation in
-            self?.presenter.showShotEditor(image: image, history: history, annotation: annotation)
+        }, onEditor: { [weak self] crop, annotation in
+            self?.presenter.showShotEditor(image: crop.image, history: crop.history, annotation: annotation,
+                                          mosaicSource: crop.mosaicSource, textDraft: crop.textDraft)
         }, onFinish: { [weak self] copied, path in
             self?.finishShot(copied: copied, path: path)
+        }, onImage: onImage, pinMode: mode == .region ? model.config.shotPinMode : nil,
+           onPin: { [weak self] mode, source, document in
+            guard let self else { return false }
+            return await pins.pin(mode, source: source, document: document)
         })
         quickShot = session
         session.begin(mode, screen: screen)
     }
 
-    func runCapture(_ mode: CaptureMode, openEditor: Bool, screen: NSScreen? = nil,
+    func runCapture(_ mode: CaptureMode, openEditor: Bool,
                     completion: @escaping (NSImage?) -> Void = { _ in }) {
         guard quickShot == nil else { return completion(nil) }
         let hidden = hideOwnWindows()
-        let finish: (NSImage?) -> Void = { [weak self] image in
+        ScreenshotManager.capture(mode) { [weak self] image in
             self?.showOwnWindows(hidden)
             if let image, openEditor { self?.presenter.showShotEditor(image: image) }
             completion(image)
-        }
-        if let screen {
-            ScreenshotManager.captureDisplay(screen, completion: finish)
-        } else {
-            ScreenshotManager.capture(mode, completion: finish)
         }
     }
 
@@ -124,20 +144,25 @@ extension AppDelegate {
     /// capture: settings and editors, but also the crosshairs and any pinned
     /// crop, which are floating over exactly the area being photographed.
     func hideOwnWindows() -> [NSWindow] {
-        // Counted, because a capture can start while a pinned crop is still
-        // choosing its region: the first one to finish must not put the
-        // overlays back into the other one's photograph.
-        captureDepth += 1
-        mouse.suspend()
-        let hidden = (presenter.visible + crops.visibleWindows + [guidePanel].compactMap { $0 })
+        suspendCaptureOverlays()
+        let hidden = (presenter.visible + pinnedWindows + [guidePanel].compactMap { $0 })
             .filter { $0.isVisible }
         hidden.forEach { $0.orderOut(nil) }
         return hidden
     }
 
     func showOwnWindows(_ hidden: [NSWindow]) {
-        captureDepth = max(0, captureDepth - 1)
         hidden.forEach { $0.orderFront(nil) }
+        resumeCaptureOverlays()
+    }
+
+    private func suspendCaptureOverlays() {
+        captureDepth += 1
+        mouse.suspend()
+    }
+
+    private func resumeCaptureOverlays() {
+        captureDepth = max(0, captureDepth - 1)
         guard captureDepth == 0 else { return }
         mouse.resume()
     }

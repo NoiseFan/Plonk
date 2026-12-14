@@ -9,8 +9,6 @@ extension LocalizedStringResource {
     static let shotCaptureWindow = Self.key("shot.captureWindow")
     static let shotCaptureScreen = Self.key("shot.captureScreen")
     static let shotCaptureHelp = Self.key("shot.captureHelp")
-    static let shotPinPart = Self.key("shot.pinPart")
-    static let shotPinPartHelp = Self.key("shot.pinPartHelp")
     static let shotLanguage = Self.key("shot.language")
     static let shotLanguageAutomatic = Self.key("shot.languageAutomatic")
     static let shotText = Self.key("shot.text")
@@ -22,16 +20,25 @@ extension LocalizedStringResource {
     static let shotAfterQuickActions = Self.key("shot.afterQuickActions")
     static let shotAfterEditor = Self.key("shot.afterEditor")
     static let shotCaptureFailed = Self.key("shot.captureFailed")
-    static let shotWindowCaptureFailed = Self.key("shot.windowCaptureFailed")
     static let shotCopyFailed = Self.key("shot.copyFailed")
     static let shotSelectDisplayHint = Self.key("shot.selectDisplayHint")
     static let shotSelectMultipleWindowsHint = Self.key("shot.selectMultipleWindowsHint")
+    static let shotAddWindowHint = Self.key("shot.addWindowHint")
+    static let shotWindowCaptureFailed = Self.key("shot.windowCaptureFailed")
+    static func shotSelectedWindows(_ count: Int) -> Self {
+        Self.key("shot.selectedWindows \(count)")
+    }
+    static let shotCopyColorHint = Self.key("shot.copyColorHint")
+    static let shotRestoreRegionHint = Self.key("shot.restoreRegionHint")
     static let shotSelectionMove = Self.key("shot.selectionMove")
     static let shotSelectionWidth = Self.key("shot.selectionWidth")
     static let shotSelectionHeight = Self.key("shot.selectionHeight")
     static let shotSelectionPixels = Self.key("shot.selectionPixels")
     static let shotSelectionLock = Self.key("shot.selectionLock")
     static let shotSelectionInvalid = Self.key("shot.selectionInvalid")
+    static func shotSelectionFitted(_ width: Int, _ height: Int) -> Self {
+        Self.key("shot.selectionFitted \(String(width)) \(String(height))")
+    }
 
     static let mousePointerHelp = Self.key("mouse.pointerHelp")
     static let mouseClicks = Self.key("mouse.clicks")

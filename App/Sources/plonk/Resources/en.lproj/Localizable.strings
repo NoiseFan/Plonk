@@ -20,6 +20,17 @@
 "common.milliseconds" = "ms";
 "common.separator" = " · ";
 
+/* Numeric fields. */
+"numberInput.requiredInteger" = "Enter a whole number.";
+"numberInput.requiredNumber" = "Enter a number.";
+"numberInput.integerOverflow" = "The whole number is too large.";
+"numberInput.numberOverflow" = "The number is too large.";
+"numberInput.integerRange %@ %@ %@" = "%1$@ is out of range. Enter a whole number from %2$@ to %3$@.";
+"numberInput.numberRange %@ %@ %@" = "%1$@ is out of range. Enter a number from %2$@ to %3$@.";
+"numberInput.minimum %@ %@" = "%1$@ is below the minimum of %2$@.";
+"numberInput.maximum %@ %@" = "%1$@ is above the maximum of %2$@.";
+"numberInput.withUnit %@ %@" = "%1$@ %2$@";
+
 /* Pulse: keep the Mac awake, and optionally keep you shown as available. */
 "awake.subtitle" = "One session: hold the Mac up, and optionally hold your chat status at available.";
 "awake.keepNow" = "Keep awake now";
@@ -73,21 +84,31 @@
 "shot.afterQuickActions" = "Quick Actions";
 "shot.afterEditor" = "Open Editor";
 "shot.captureFailed" = "Could not capture the display. Check Screen Recording permission in System Settings.";
-"shot.windowCaptureFailed" = "Could not capture that window.";
 "shot.selectDisplayHint" = "Press F to select the full screen";
 "shot.selectMultipleWindowsHint" = "Hold Shift to capture multiple windows";
+"shot.addWindowHint" = "Click a window to add it";
+"shot.windowCaptureFailed" = "Could not capture the selected windows. Try again.";
+"shot.copyColorHint" = "Press C to copy the color";
+"shot.restoreRegionHint" = "Press R to restore the last selection";
 "shot.copyFailed" = "Could not copy the screenshot.";
 "shot.selectionWidth" = "Selection width";
 "shot.selectionHeight" = "Selection height";
 "shot.selectionPixels" = "px";
 "shot.selectionLock" = "Lock aspect ratio";
 "shot.selectionInvalid" = "Enter a positive whole number of pixels.";
+"shot.selectionFitted %@ %@" = "Fitted to the screenshot: %@ × %@ px";
 "shot.selectionMove" = "Move or Resize";
 "shot.captureWindow" = "Capture Window";
 "shot.captureScreen" = "Capture Whole Screen";
 "shot.captureHelp" = "Use Quick Actions to adjust a region or mark up, copy, and save a screenshot. Open the editor to keep working. Screenshots require Screen Recording access.";
-"shot.pinPart" = "Pin Part of the Screen";
-"shot.pinPartHelp" = "Drag out a region and it floats above everything else. Live mirrors what is underneath — a build log, a chart, a call — so it can be watched while you work on top of it. Still freezes it, which costs nothing and works on windows a stream will not follow. Close the panel to stop it.";
+"shot.pinMode" = "Pin Screenshot";
+"shot.pinStatic" = "Static";
+"shot.pinDynamic" = "Dynamic";
+"shot.pinStillAction" = "Pin Static";
+"shot.pinLiveAction" = "Pin Dynamic";
+"shot.pinUnpin" = "Unpin";
+"shot.pinAgain" = "Pin Again";
+"shot.pinEditorOpen" = "Finish or close the open screenshot editor first";
 "shot.language" = "Language";
 "shot.languageAutomatic" = "Automatic";
 "shot.text" = "Text";
@@ -170,10 +191,6 @@
 "mouse.dimmingHelp" = "How far the rest of the desk goes down while the circle is up";
 "mouse.shortcutsHelp" = "Finding the pointer dims everything but a circle round it, briefly. Jumping warps it to the middle of the next display and flashes it there, which beats pushing a mouse across three monitors.";
 
-/* The points field the settings forms are built from. */
-"points.notWhole %@" = "%@ has to be a whole number of points.";
-"points.outOfRange %@ %lld %lld" = "%1$@ has to be between %2$lld and %3$lld.";
-
 /* Shortcuts: what each bindable action is called, and the headings they are
    filed under. The group headings double as palette sections. */
 "shortcut.leftHalf" = "Left Half";
@@ -199,8 +216,6 @@
 "shortcut.focusDown" = "Focus the window below";
 "shortcut.findPointer" = "Find the pointer";
 "shortcut.jumpPointer" = "Jump the pointer to the next screen";
-"shortcut.cropLive" = "Pin a live crop on top";
-"shortcut.cropStill" = "Pin a still crop on top";
 "shortcut.ruler" = "Measure the screen";
 "shortcut.guide" = "Show this app's shortcuts";
 "shortcut.commandPalette" = "Open the command palette";
@@ -222,7 +237,6 @@
 "shortcut.group.focus" = "Focus";
 "shortcut.group.pointer" = "Pointer";
 "shortcut.group.guide" = "Guide";
-"shortcut.group.crop" = "Crop";
 "shortcut.group.ruler" = "Ruler";
 "shortcut.group.other" = "Other";
 "shortcut.unbound" = "None";
@@ -354,6 +368,10 @@
 "appearance.accent" = "Accent";
 "appearance.accentNote" = "The zone overlay and the pointer tools follow the accent. Give the overlay a colour of its own on the Zones page when it needs to stand out from the app.";
 "appearance.matchSystemAccent" = "Match the system accent";
+"appearance.material" = "Material";
+"appearance.liquidGlass" = "Liquid Glass";
+"appearance.liquidGlassDetail" = "The sidebar, cards and buttons are glass that the desktop shows through. Off draws them as solid surfaces.";
+"appearance.liquidGlassUnavailable" = "Needs macOS 26. This Mac draws solid surfaces.";
 "appearance.followSystemAccent" = "Follow the colour chosen in System Settings";
 "appearance.themeSystem" = "System";
 "appearance.themeLight" = "Light";
@@ -599,20 +617,7 @@
 
 /* The screenshot editor. */
 "shotEditor.width" = "Width";
-"annotation.defaultStyles" = "Default Styles";
-"annotation.colors" = "Annotation Colors";
-"annotation.pixelUnit" = "px";
-"annotation.widthValue %lld" = "%lld px";
-"annotation.widthRange %lld %lld" = "Enter a whole number from %lld to %lld px.";
-"annotation.widthDragHelp" = "Drag right or down to increase, left or up to decrease.";
-"annotation.red" = "Red";
-"annotation.orange" = "Orange";
-"annotation.yellow" = "Yellow";
-"annotation.green" = "Green";
-"annotation.blue" = "Blue";
-"annotation.purple" = "Purple";
-"annotation.black" = "Black";
-"annotation.white" = "White";
+"shotEditor.intensity" = "Intensity";
 "shotEditor.undo" = "Undo";
 "shotEditor.redo" = "Redo";
 "shotEditor.saveAs" = "Save As";
@@ -621,10 +626,32 @@
 "shotEditor.renderFailed" = "Could not render the annotations";
 "shotEditor.writeFailed" = "Could not write the file";
 "tool.pen" = "Pen";
+"tool.line" = "Line";
 "tool.arrow" = "Arrow";
 "tool.rectangle" = "Rectangle";
 "tool.ellipse" = "Ellipse";
 "tool.highlight" = "Highlight";
+"tool.regionHighlight" = "Highlight Region";
+"tool.mosaic" = "Mosaic";
+
+/* Annotation styles: each tool's default colour and width. */
+"annotation.defaultStyles" = "Default Styles";
+"annotation.colors" = "Annotation Colors";
+"annotation.widthUnit" = "pt";
+"annotation.pixelUnit" = "px";
+"annotation.mosaicBlockSize" = "Pixel Block Size";
+"annotation.pixelValue %lld" = "%lld px";
+"annotation.widthValue %lld" = "%lld pt";
+"annotation.widthTitle %@" = "%@ line width";
+"annotation.sizeDragHelp" = "Drag right or down to increase,\nleft or up to decrease.";
+"annotation.red" = "Red";
+"annotation.orange" = "Orange";
+"annotation.yellow" = "Yellow";
+"annotation.green" = "Green";
+"annotation.blue" = "Blue";
+"annotation.purple" = "Purple";
+"annotation.black" = "Black";
+"annotation.white" = "White";
 
 /* The shortcut guide, read off whatever app is in front. */
 "guide.filter" = "Filter";
@@ -654,9 +681,6 @@
 /* Window titles, and the panels a crop opens in. */
 "window.zones" = "Zones";
 "window.screenshot" = "Screenshot";
-"window.cropLive" = "Live";
-"window.cropStill" = "Still";
-"window.cropTitle %@" = "Plonk — %@";
 
 /* The Edit menu, which exists so the standard editing keys work in the app's
    own text fields. */
@@ -667,6 +691,7 @@
 "edit.copy" = "Copy";
 "edit.paste" = "Paste";
 "edit.selectAll" = "Select All";
+"edit.close" = "Close";
 
 /* What the HUD says. */
 "hud.savedTo %@" = "Saved to %@";
@@ -793,3 +818,6 @@
 
 /* Stand-in for an app that will not say what it is called. */
 "guide.thisApp" = "This app";
+"editor.toolText" = "Text";
+"annotation.textGlyph" = "A";
+"annotation.fontSize" = "Font size";

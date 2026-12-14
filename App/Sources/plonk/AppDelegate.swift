@@ -30,13 +30,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// it out; see AppDelegate+NewWindows.
     var placing: (pid: pid_t, frame: CGRect)?
     let mouse = MouseTools()
-    let crops = CropAndLock()
+    @MainActor lazy var pins = makePinnedShotManager()
     let screenTags = ScreenTags()
     var guidePanel: ShortcutGuidePanel?
     var guideLoading = false
     /// How many captures are in flight; see hideOwnWindows.
     var captureDepth = 0
     var quickShot: QuickShotSession?
+    var lastShotRegion: ShotRegionRecord?
     var router: Router!
     var server: ControlServer?
     var previewToken = 0
