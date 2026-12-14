@@ -90,6 +90,28 @@ struct ShotWindowTargetsTests {
         }
     }
 
+    @Test func fullDisplayDockSurfaceOnlyBlocksItsReservedEdge() {
+        let dock = WindowServer.Window(id: 1, pid: 1, level: Int(CGWindowLevelForKey(.dockWindow)), bounds: display,
+                                       onScreen: true, ownerName: "", title: "")
+        let app = WindowServer.Window(id: 2, pid: 2, level: 0, bounds: backBounds,
+                                      onScreen: true, ownerName: "", title: "")
+        for (visible, edge) in [
+            (CGRect(x: 0, y: 20, width: 240, height: 140), CGPoint(x: 100, y: 175)),
+            (CGRect(x: 20, y: 20, width: 220, height: 160), CGPoint(x: 10, y: 100)),
+            (CGRect(x: 0, y: 20, width: 220, height: 160), CGPoint(x: 230, y: 100))
+        ] {
+            let windows = [dock, app].compactMap { WindowServer.screenshotWindow($0, displays: [(display, visible)]) }
+            let targets = ShotWindowTargets(windows: windows)
+            let point = CGPoint(x: 100, y: 80)
+            #expect(targets.target(at: point, from: display) == .window(2))
+            #expect(targets.highlight(at: point, on: display) == backBounds)
+            #expect(targets.target(at: edge, from: display) == .blocked)
+            #expect(targets.target(at: CGPoint(x: 30, y: 80), from: display) == .desktop)
+        }
+        let hidden = CGRect(x: 0, y: 20, width: 240, height: 160)
+        #expect(WindowServer.screenshotWindow(dock, displays: [(display, hidden)]) == nil)
+    }
+
     private func stackedWindows(frontIsSelectable: Bool = true) -> ShotWindowTargets {
         ShotWindowTargets(frontToBack: [
             .init(id: 1, bounds: frontBounds, isSelectable: frontIsSelectable),

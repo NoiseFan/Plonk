@@ -84,17 +84,29 @@ struct QuickShotWindowSnapTests {
         #expect(released && !canvas.hasSelection)
     }
 
-    @Test func shortcutAndPreviewFitOnTheConfirmingScreen() {
+    @Test(arguments: [
+        CGRect(x: 100, y: 80, width: 500, height: 300),
+        CGRect(x: 980, y: 80, width: 500, height: 300),
+        CGRect(x: -38, y: -12, width: 1176, height: 734),
+        CGRect(x: 20, y: 38, width: 1060, height: 614)
+    ])
+    func windowPreviewKeepsItsFrameEvenWhenTheToolbarMustOverlap(_ frame: CGRect) {
         let area = CGRect(x: 0, y: 20, width: 1100, height: 650)
         let toolbar = CGSize(width: 520, height: 42)
-        for x: CGFloat in [100, 980] {
-            let frame = CGRect(x: x, y: 80, width: 500, height: 300)
-            let layout = QuickShotLayout.fixed(image: frame.size, toolbar: toolbar, area: area, preferred: frame)
-            if x == 100 { #expect(layout.image == frame) }
-            #expect(area.contains(layout.image) && area.contains(layout.toolbar))
-            #expect(!layout.image.intersects(layout.toolbar))
-            #expect(layout.image.size == frame.size)
-        }
+        let layout = QuickShotLayout.fixed(image: frame.size, toolbar: toolbar, area: area, preferred: frame)
+        #expect(layout.image == frame)
+        #expect(area.contains(layout.toolbar))
+        if frame.height == 300 { #expect(!layout.image.intersects(layout.toolbar)) }
+    }
+
+    @Test func toolbarMovesAboveABottomAlignedWindowWithoutMovingTheImage() {
+        let area = CGRect(x: 0, y: 20, width: 1100, height: 650)
+        let frame = CGRect(x: 0, y: 160, width: 1100, height: 520)
+        let layout = QuickShotLayout.fixed(image: frame.size, toolbar: CGSize(width: 520, height: 42),
+                                           area: area, preferred: frame)
+        #expect(layout.image == frame)
+        #expect(area.contains(layout.toolbar))
+        #expect(layout.toolbar.maxY < frame.minY)
     }
 
     @Test func selectionFeedbackPreservesTheFrozenPixelAndClearsDuringMultiSelect() throws {

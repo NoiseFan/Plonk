@@ -51,8 +51,28 @@ enum WindowServer {
     }
 
     static func screenshotWindows() -> [Window] {
-        // Higher levels (including Dock, menu bar and notifications) block the windows behind them.
-        windows(onScreenOnly: true, levels: nil, minimumSide: 1)
+        let displays = NSScreen.screens.map { (CGSpace.flip($0.frame), CGSpace.flip($0.visibleFrame)) }
+        return windows(onScreenOnly: true, levels: nil, minimumSide: 1).compactMap {
+            screenshotWindow($0, displays: displays)
+        }
+    }
+
+    static func screenshotWindow(_ window: Window, displays: [(frame: CGRect, visible: CGRect)]) -> Window? {
+        guard window.level == Int(CGWindowLevelForKey(.dockWindow)),
+              let (frame, visible) = displays.first(where: { sameFrame($0.frame, window.bounds) })
+        else { return window }
+        let edge: CGRect
+        if visible.minX > frame.minX {
+            edge = frame.divided(atDistance: visible.minX - frame.minX, from: .minXEdge).slice
+        } else if visible.maxX < frame.maxX {
+            edge = frame.divided(atDistance: frame.maxX - visible.maxX, from: .maxXEdge).slice
+        } else if visible.maxY < frame.maxY {
+            edge = frame.divided(atDistance: frame.maxY - visible.maxY, from: .maxYEdge).slice
+        } else {
+            return nil
+        }
+        return Window(id: window.id, pid: window.pid, level: window.level, bounds: edge,
+                      onScreen: window.onScreen, ownerName: window.ownerName, title: window.title)
     }
 
     static func closedWindows(in ids: Set<CGWindowID>) -> Set<CGWindowID> {

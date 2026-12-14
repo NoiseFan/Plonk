@@ -132,12 +132,12 @@ enum QuickShotLayout {
     static func fixed(image: CGSize, toolbar: CGSize, reserve: CGFloat = 0,
                       area: CGRect, preferred: CGRect? = nil) -> (image: CGRect, toolbar: CGRect) {
         let area = area.insetBy(dx: controlInset, dy: controlInset)
-        if let preferred, area.contains(preferred) {
+        if let preferred {
             let bar = regionToolbar(toolbar, outside: preferred, in: area)
-            if area.contains(bar), !bar.intersects(preferred) { return (preferred, bar) }
+            if !bar.intersects(preferred) { return (preferred, bar) }
             let above = CGRect(x: bar.minX, y: preferred.minY - selectionToolbarGap - toolbar.height,
                                width: toolbar.width, height: toolbar.height)
-            if area.contains(above) { return (preferred, above) }
+            return (preferred, area.contains(above) ? above : bar)
         }
         let gap: CGFloat = 12
         let panelSpace = reserve > 0 ? gap + reserve : 0
