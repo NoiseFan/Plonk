@@ -16,6 +16,7 @@ struct ShotEditorView: View {
     @ObservedObject private var annotation: ShotAnnotationState
     @StateObject private var marks: ShotMarkup
     @State private var status: String?
+    @State private var fittedWidth: CGFloat?
 
     static let minimumSize = CGSize(width: 780, height: 520)
     private static let titleHeight: CGFloat = 32
@@ -35,7 +36,8 @@ struct ShotEditorView: View {
          onRepin: ((AnnotationHistory) -> Bool)? = nil, onFinish: @escaping (Bool, String?) -> Void) {
         self.model = model
         self.image = image
-        self.mosaicSource = mosaicSource ?? ShotBitmap(capture: image).map { ShotMosaicSource(bitmap: $0) }
+        let mosaicSource = mosaicSource ?? ShotBitmap(capture: image).map { ShotMosaicSource(bitmap: $0) }
+        self.mosaicSource = mosaicSource
         self.scrollable = scrollable
         self.defaultFolder = defaultFolder
         self.onFinish = onFinish
@@ -43,7 +45,7 @@ struct ShotEditorView: View {
         let annotation = annotation ?? ShotAnnotationState(defaults: model.config.shotAnnotationStyles)
         annotation.enterEditor()
         self.annotation = annotation
-        _marks = StateObject(wrappedValue: ShotMarkup(history: history, textDraft: textDraft))
+        _marks = StateObject(wrappedValue: ShotMarkup(history: history, textDraft: textDraft, mosaicSource: mosaicSource))
     }
 
     var body: some View {
@@ -85,8 +87,7 @@ struct ShotEditorView: View {
                 ForEach(Annotation.Kind.toolbarOrder) { choice in
                     let active = choice == annotation.tool
                     Button {
-                        if !active {
-                            marks.history.finishHighlightStyleEditing()
+                        if !active || (marks.interaction.selectedID != nil && marks.selectedText == nil) {
                             marks.selectTool(choice, in: annotation)
                             marks.input.restoreFocus()
                         }
@@ -106,22 +107,8 @@ struct ShotEditorView: View {
             .background(Ink.shotEditorTools(scheme), in: RoundedRectangle(cornerRadius: 4))
             .fixedSize()
 
-            if annotation.tool == .text {
-                AnnotationTextControls(style: marks.textStyle(annotation), onSelectColor: marks.input.restoreFocus) { editing in
-                    marks.textSizeEditingChanged(editing)
-                    if !editing { marks.input.restoreFocus() }
-                }
-            } else if annotation.tool == .mosaic {
-                AnnotationSizeSlider(value: $annotation.styles.mosaicBlockSize, kind: .mosaic)
-            } else if let kind = annotation.tool, let path = AnnotationStyles.path(for: kind) {
-                let style = Binding(get: { annotation.styles[keyPath: path] }, set: { value in
-                    annotation.styles[keyPath: path] = value
-                    if kind == .regionHighlight {
-                        marks.history.applyRegionHighlightStyle(value, pixelWidth: imagePixelSize.width)
-                    }
-                })
-                AnnotationPalette(selection: style.color, compact: true)
-                AnnotationSizeSlider(value: style.width, kind: kind)
+            if let kind = annotation.styleKind(for: marks.interaction) {
+                styleControls(for: kind).id(kind)
             }
 
             Spacer(minLength: 0)
@@ -169,6 +156,26 @@ struct ShotEditorView: View {
         .help(String(localized: title))
     }
 
+    @ViewBuilder
+    private func styleControls(for kind: Annotation.Kind) -> some View {
+        if kind == .text {
+            AnnotationTextControls(style: marks.textStyle(annotation), onSelectColor: marks.input.restoreFocus) { editing in
+                marks.sizeEditingChanged(editing, kind: .text)
+                if !editing { marks.input.restoreFocus() }
+            }
+        } else if kind == .mosaic {
+            AnnotationSizeSlider(value: marks.mosaicSize(in: annotation), kind: kind) {
+                marks.sizeEditingChanged($0, kind: kind)
+            }
+        } else if let style = marks.strokeStyle(kind, in: annotation, viewWidth: fittedWidth ?? image.size.width,
+                                                pixelWidth: imagePixelSize.width) {
+            AnnotationPalette(selection: style.color, compact: true)
+            AnnotationSizeSlider(value: style.width, kind: kind) {
+                marks.sizeEditingChanged($0, kind: kind)
+            }
+        }
+    }
+
     private var canvas: some View {
         GeometryReader { geo in
             if scrollable {
@@ -188,30 +195,17 @@ struct ShotEditorView: View {
         let viewport = mosaicSource?.viewport
         let imageSize = imagePixelSize
         let fitted = ImageFit.rect(for: imageSize, in: size)
-        return AnnotatedImage(image: image, annotations: marks.visibleMarks, live: marks.history.live,
-                              selectedText: marks.selectedText, pixelViewport: viewport, mosaicSource: mosaicSource)
+        return AnnotatedImage(image: image, annotations: marks.visibleMarks, live: marks.interaction.live,
+                              selectedText: marks.selectedText, selection: annotation.selection(for: marks.interaction),
+                              pixelViewport: viewport, mosaicSource: mosaicSource)
             .frame(width: size.width, height: size.height)
+            .onAppear { fittedWidth = fitted.width }
+            .onChange(of: fitted.width) { fittedWidth = $0 }
             .overlay {
                 ShotEditorDragInput(
-                    imageFrame: fitted,
-                    minimumDragDistance: annotation.tool == .mosaic || annotation.tool?.drawsLineSegment == true
-                        ? 0 : 1,
-                    marks: marks, annotation: annotation, captureWidth: image.size.width
-                ) { point in
-                    annotation.beginMark(in: &marks.history, at: ImageFit.unitPoint(point, in: fitted),
-                                         viewWidth: fitted.width, pixelWidth: imageSize.width)
-                } onDrag: { point, shift in
-                    marks.history.drag(to: ImageFit.unitPoint(point, in: fitted), constrainedIn: shift ? imageSize : nil)
-                } onEnd: { point, shift in
-                    marks.history.end(at: ImageFit.unitPoint(point, in: fitted), constrainedIn: shift ? imageSize : nil,
-                                      mosaicSource: mosaicSource)
-                } onShiftChange: { shift in
-                    marks.history.updateShiftConstraint(in: shift ? imageSize : nil)
-                } onCancel: {
-                    marks.history.cancel()
-                } onCopy: {
-                    copy()
-                }
+                    viewport: AnnotationViewport(image: fitted, pixels: viewport ?? CGRect(origin: .zero, size: imageSize)),
+                    marks: marks, annotation: annotation, captureWidth: image.size.width, onCopy: copy
+                )
                 .frame(width: size.width, height: size.height)
             }
     }

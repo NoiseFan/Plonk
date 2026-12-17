@@ -41,9 +41,9 @@ struct QuickShotTextInputTests {
         window.sendEvent(try key("c", code: kVK_ANSI_C, window: window))
         #expect(editor.string == "c")
         #expect(canvas.marks.canUndo)
-        let refresh = canvas.marks.onTextChange
+        let refresh = canvas.marks.onChange
         var canvasRefreshes = 0
-        canvas.marks.onTextChange = {
+        canvas.marks.onChange = {
             canvasRefreshes += 1
             refresh?()
         }
@@ -76,6 +76,25 @@ struct QuickShotTextInputTests {
         let committed = try #require(canvas.marks.history.annotations.first)
         #expect(committed.text?.content == "c\nw")
         #expect(canvas.marks.selectedText == committed.id)
+
+        let destination = CGPoint(x: draftPoint.x + 48, y: draftPoint.y + 24)
+        func dragEvent(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: type, location: canvas.convert(point, to: nil), modifierFlags: [],
+                                             timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                             eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        canvas.mouseDown(with: try dragEvent(.leftMouseDown, at: draftPoint))
+        canvas.mouseDragged(with: try dragEvent(.leftMouseDragged, at: destination))
+        #expect(canvas.marks.interaction.live?.id == committed.id)
+        #expect(canvas.marks.history.annotations == [committed])
+        canvas.mouseUp(with: try dragEvent(.leftMouseUp, at: destination))
+        let moved = try #require(canvas.marks.history.annotations.first)
+        let after = moved.textBounds(in: canvas.markup.frame).origin
+        let before = committed.textBounds(in: canvas.markup.frame).origin
+        #expect(abs(after.x - before.x - 48) < 0.001 && abs(after.y - before.y - 24) < 0.001)
+        #expect(canvas.marks.selectedText == moved.id)
+        canvas.handle(.undo)
+        #expect(canvas.marks.history.annotations == [committed])
 
         window.sendEvent(escape)
         #expect(cancellations == 2)
@@ -169,7 +188,7 @@ struct QuickShotTextInputTests {
         editor.insertText("Original text", replacementRange: NSRange(location: NSNotFound, length: 0))
         arrow.performClick(nil)
         let original = try #require(marks.history.annotations.first)
-        marks.history.commitText(.text(at: .zero, content: "Later", style: state.styles.text, captureWidth: 900))
+        marks.interaction.commitText(.text(at: .zero, content: "Later", style: state.styles.text, captureWidth: 900))
         marks.stepHistory(redo: false)
 
         #expect(canvas.handleTextClick(at: anchor, count: 2))
