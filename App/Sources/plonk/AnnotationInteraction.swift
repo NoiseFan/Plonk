@@ -165,15 +165,15 @@ struct AnnotationInteraction {
     }
 
     @discardableResult
+    mutating func placeStep(at point: CGPoint, color: AnnotationColor, captureWidth: CGFloat, diameter: Int) -> Annotation {
+        history.placeStep(at: point, color: color, captureWidth: captureWidth, diameter: diameter)
+    }
+
+    @discardableResult
     mutating func commitText(_ mark: Annotation) -> UUID? {
-        guard let text = mark.text else { return nil }
-        guard text.hasVisibleContent else {
-            remove(id: mark.id)
-            return nil
-        }
-        if history.annotation(id: mark.id) == nil { history.append(mark) }
-        else { history.replace(mark) }
-        return mark.id
+        let id = history.commitText(mark)
+        validateSelection()
+        return id
     }
 
     mutating func remove(id: UUID) {

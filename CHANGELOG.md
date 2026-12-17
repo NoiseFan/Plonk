@@ -21,6 +21,9 @@ What changed in each release, from a user's side. The commit log has the rest.
   Shift to annotate, copy or save them together. Window captures keep their
   native shadows on an opaque white background. Drag to select an area as before.
 
+- **Resize numbered step badges.** Drag the size dot in Quick Actions or use
+  the size slider in the screenshot editor. The size applies to the selected
+  badge and new badges on that screenshot.
 - **Pin a region screenshot from Quick Actions.** Click the pin or press `T`
   after selecting an area; this needs "After capture" set to Quick Actions in
   Screenshot settings. The button moves to the left when it cannot fit on
@@ -137,6 +140,8 @@ What changed in each release, from a user's side. The commit log has the rest.
   mosaic block size in Quick Actions or the screenshot editor. Undo a size
   adjustment in a single step. New shapes show their handles as soon as you
   finish drawing. The pointer shows each handle's drag direction.
+- Screenshot toolbars and default styles share SVG icons. The screenshot editor
+  has a redesigned toolbar and footer, and Quick Actions no longer show a Move button.
 - **The settings window is Liquid Glass on macOS 26.** The ground is the
   desktop, blurred; the sidebar and the cards are glass over it, the selected
   page is a glass pill that slides between rows, and buttons, shortcut keys
@@ -160,6 +165,8 @@ What changed in each release, from a user's side. The commit log has the rest.
 
 ### Fixed
 
+- Static pins include the step notes column when sizing the window, preserving
+  the screenshot's proportions.
 - Command-Z and Shift-Command-Z undo and redo in the screenshot editor.
 - Press Command-W to close the screenshot editor, Settings or any other Plonk
   window, on any keyboard layout.

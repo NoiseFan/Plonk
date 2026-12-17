@@ -17,14 +17,12 @@ struct ShotEditorView: View {
     @StateObject private var marks: ShotMarkup
     @State private var status: String?
     @State private var fittedWidth: CGFloat?
-
     static let minimumSize = CGSize(width: 780, height: 520)
     private static let titleHeight: CGFloat = 32
     private static let toolbarHeight: CGFloat = 48
     private static let footerHeight: CGFloat = 40
     private static let sideInset: CGFloat = 16
     private static let canvasInset: CGFloat = 40
-
     static func initialSize(for image: CGSize) -> CGSize {
         CGSize(width: (image.width + 2 * sideInset).clamped(to: 800...1400),
                height: (image.height + titleHeight + toolbarHeight + footerHeight + 2 * canvasInset).clamped(to: 600...900))
@@ -92,10 +90,16 @@ struct ShotEditorView: View {
                             marks.input.restoreFocus()
                         }
                     } label: {
-                        ShotIconView(image: ShotIcons.annotations[choice], fallback: choice.editorSymbol)
-                            .foregroundStyle(active ? accent : .primary.opacity(0.9))
-                            .frame(width: 24, height: 24)
-                            .contentShape(Rectangle())
+                        Group {
+                            if choice == .stepNumber {
+                                StepToolIcon(number: marks.history.nextStepNumber)
+                            } else {
+                                ShotIconView(image: ShotIcons.annotations[choice], fallback: choice.editorSymbol)
+                            }
+                        }
+                        .foregroundStyle(active ? accent : .primary.opacity(0.9))
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .disabled(choice == .mosaic && mosaicSource == nil)
@@ -163,6 +167,15 @@ struct ShotEditorView: View {
                 marks.sizeEditingChanged(editing, kind: .text)
                 if !editing { marks.input.restoreFocus() }
             }
+        } else if kind == .stepNumber {
+            AnnotationPalette(selection: marks.stepColor(annotation), compact: true, paint: StepBadge.paint) {
+                marks.finishText()
+                marks.input.restoreFocus()
+            }
+            AnnotationSizeSlider(value: marks.stepDiameter(annotation), kind: kind) { editing in
+                marks.sizeEditingChanged(editing, kind: kind)
+                if !editing { marks.input.restoreFocus() }
+            }
         } else if kind == .mosaic {
             AnnotationSizeSlider(value: marks.mosaicSize(in: annotation), kind: kind) {
                 marks.sizeEditingChanged($0, kind: kind)
@@ -196,7 +209,7 @@ struct ShotEditorView: View {
         let imageSize = imagePixelSize
         let fitted = ImageFit.rect(for: imageSize, in: size)
         return AnnotatedImage(image: image, annotations: marks.visibleMarks, live: marks.interaction.live,
-                              selectedText: marks.selectedText, selection: annotation.selection(for: marks.interaction),
+                              selectedMark: marks.selectedMark, selection: annotation.selection(for: marks.interaction),
                               pixelViewport: viewport, mosaicSource: mosaicSource)
             .frame(width: size.width, height: size.height)
             .onAppear { fittedWidth = fitted.width }
@@ -223,7 +236,7 @@ struct ShotEditorView: View {
             outputButton(.shotEditorSaveAs, action: saveAs)
             outputButton(.shotEditorSaveToFolder) { save(to: .folder(defaultFolder)) }
             outputButton(.shotEditorCopy, prominent: true, action: copy)
-                .keyboardShortcut(annotation.tool == .text ? nil : .defaultAction)
+                .keyboardShortcut(annotation.tool == .text || annotation.tool == .stepNumber ? nil : .defaultAction)
         }
         .padding(.horizontal, Self.sideInset)
         .frame(height: Self.footerHeight)
