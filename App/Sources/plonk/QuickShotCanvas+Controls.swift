@@ -28,7 +28,8 @@ extension QuickShotCanvas {
         }
         dimensions.onSizeChange = { [weak self] in
             guard let self, let selection, !controls.dimensions.isHidden else { return }
-            controls.place(over: geometry.viewRect(selection), on: bounds, annotation: self.annotation, marks: marks)
+            controls.place(over: geometry.viewRect(selection), on: bounds, annotation: self.annotation, marks: marks,
+                           viewWidth: markup.frame.width)
         }
     }
 
@@ -53,12 +54,17 @@ extension QuickShotCanvas {
         }
     }
 
+    var annotationViewport: AnnotationViewport {
+        AnnotationViewport(image: markup.frame, clip: fixed ? markup.frame : regionFrame ?? .zero, pixels: mosaicSource.viewport)
+    }
+
     func refresh() {
+        let controlsSelection = annotation.selection(for: marks.interaction)
         controls.toolbar.update(tool: annotation.tool, canUndo: marks.canUndo, canRedo: marks.canRedo)
         if fixed {
             let frame = controls.placeFixed(imageSize: bitmap.displaySize, annotation: annotation, marks: marks)
             markup.frame = frame
-            markup.show(marks, clippedTo: markup.bounds, pixelSelection: selection)
+            markup.show(marks, clippedTo: markup.bounds, pixelSelection: selection, selection: controlsSelection)
             marks.input.setViewport(image: frame, clip: frame)
             return
         }
@@ -66,11 +72,11 @@ extension QuickShotCanvas {
         let draft = drawingRegion
         let frame = regionFrame
         markup.show(marks, clippedTo: draft == nil ? frame : nil, pixelSelection: selection,
-                    backdrop: QuickShotBackdrop(selection: frame))
+                    selection: controlsSelection, backdrop: QuickShotBackdrop(selection: frame))
         marks.input.setViewport(image: markup.frame, clip: frame ?? .zero)
         controls.showRegion(selection != nil && draft == nil)
         guard draft == nil, let selection, let frame else { return }
         controls.dimensions.update(size: selection.size, locked: aspectRatio != nil)
-        controls.place(over: frame, on: bounds, annotation: annotation, marks: marks)
+        controls.place(over: frame, on: bounds, annotation: annotation, marks: marks, viewWidth: markup.frame.width)
     }
 }
