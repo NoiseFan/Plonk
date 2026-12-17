@@ -250,7 +250,7 @@ final class ScrollShotSession {
     private func startAutomatic() {
         guard let wheelSource = ScrollShotInput.makeAutomaticWheelSource(), let point = input.automaticPoint,
               let target = CGWindowID(exactly: windowNumber(at: point)),
-              WindowServer.screenshotWindows().contains(where: { $0.id == target }) else {
+              WindowServer.scrollingWindows().contains(where: { $0.id == target }) else {
             automaticTargetLeft()
             return
         }

@@ -32,7 +32,7 @@ final class ScrollShotEndProbe {
         // Require the pixels to remain unchanged after the second scrollbar reading.
         let interval = ScrollShotAutoCycle.retryInterval
         if let bottom, bottom.confirmed, displayTime > bottom.time + interval {
-            if WindowServer.screenshotWindows().first(where: { $0.bounds.contains(point) })?.id == bottom.window {
+            if WindowServer.scrollingWindows().first(where: { $0.bounds.contains(point) })?.id == bottom.window {
                 return true
             }
             invalidate()
@@ -42,7 +42,7 @@ final class ScrollShotEndProbe {
         let revision = invalidatedAt
         Task { [weak self] in
             let window = await Task.detached(priority: .userInitiated) { () -> CGWindowID? in
-                guard let window = WindowServer.screenshotWindows().first(where: { $0.bounds.contains(point) }),
+                guard let window = WindowServer.scrollingWindows().first(where: { $0.bounds.contains(point) }),
                       WindowManager.scrollableContentIsAtBottom(at: point, pid: window.pid) else { return nil }
                 return window.id
             }.value

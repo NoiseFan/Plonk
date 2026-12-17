@@ -16,6 +16,11 @@ What changed in each release, from a user's side. The commit log has the rest.
   over the scrolling button to see the next mode. Press `Enter` to copy the
   image, or use the toolbar to save a PNG, open the editor, or copy text
   recognized on this Mac. Press `Esc` to cancel.
+- **Select windows in a region screenshot.** With Quick Actions enabled, click
+  a highlighted window or hold Shift to choose several on one display. Release
+  Shift to annotate, copy or save them together. Window captures keep their
+  native shadows on an opaque white background. Drag to select an area as before.
+
 - **Pin a region screenshot from Quick Actions.** Click the pin or press `T`
   after selecting an area; this needs "After capture" set to Quick Actions in
   Screenshot settings. The button moves to the left when it cannot fit on
