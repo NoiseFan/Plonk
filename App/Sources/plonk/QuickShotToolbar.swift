@@ -25,6 +25,7 @@ final class QuickShotToolbar: NSView {
     private weak var hoveredButton: QuickShotButton?
     private var hoverDelay: Task<Void, Never>?
     private var tooltip: QuickShotTooltip?
+    private var nextStepNumber: Int?
     /// Shared with the style panel, which reads as part of the toolbar.
     static let surface = NSColor(srgbRed: 41 / 255, green: 45 / 255, blue: 52 / 255, alpha: 1)
     static let edge = NSColor.white.withAlphaComponent(0.13)
@@ -210,7 +211,13 @@ final class QuickShotToolbar: NSView {
         addSubview(divider)
     }
 
-    func update(tool: Annotation.Kind?, canUndo: Bool, canRedo: Bool) {
+    func update(tool: Annotation.Kind?, canUndo: Bool, canRedo: Bool, nextStepNumber: Int = 1) {
+        if self.nextStepNumber != nextStepNumber {
+            self.nextStepNumber = nextStepNumber
+            let button = tools.first(where: { $0.1 == .stepNumber })?.0
+            button?.setTemplateImage(StepToolIcon(number: nextStepNumber).templateImage(),
+                                     side: QuickShotButton.iconSide, tint: QuickShotButton.toolInk)
+        }
         for (button, kind) in tools { button.isSelectedTool = kind == tool }
         tintTools()
         undo.isEnabled = canUndo

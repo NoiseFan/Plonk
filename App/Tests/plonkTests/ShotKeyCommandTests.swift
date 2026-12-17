@@ -97,6 +97,12 @@ struct ShotKeyCommandTests {
         #expect(ShotKeyCommand.scroll.toolbarAction == .scroll)
     }
 
+    @Test func eightHasNoScreenshotCommand() {
+        #expect(command(kVK_ANSI_8, "8", []) == nil)
+        #expect(command(kVK_ANSI_8, nil, []) == nil)
+        #expect(command(kVK_ANSI_Keypad8, "8", .numericPad) == nil)
+    }
+
     @Test func restoreRegionFollowsTheTypedLetter() {
         #expect(command(kVK_ANSI_R, "r", []) == .restoreRegion)
         #expect(command(kVK_ANSI_P, "R", .capsLock) == .restoreRegion)

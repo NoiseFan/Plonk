@@ -49,7 +49,7 @@ struct ShapeControls {
                     return (.resize(direction), center)
                 }
             }
-        case .text:
+        case .text, .stepNumber:
             outline = nil
             handles = []
         }
@@ -73,6 +73,8 @@ struct ShapeControls {
         switch mark.kind {
         case .mosaic:
             return mark.mosaic?.frame(in: size, viewport: viewport).contains(point) == true
+        case .stepNumber:
+            return false
         case .text:
             return mark.textBounds(in: CGRect(origin: .zero, size: size)).contains(point)
         case .regionHighlight where mark.boundingRect(in: size).contains(point):
